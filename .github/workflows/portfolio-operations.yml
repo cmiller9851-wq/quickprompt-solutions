@@ -19,14 +19,20 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Run 53-repository portfolio health check
+      - name: Run portfolio health check
         env:
           GH_TOKEN: ${{ secrets.PORTFOLIO_GITHUB_TOKEN || github.token }}
         run: python3 ops/portfolio_ops.py
+      - name: Probe verified live API allowlist
+        env:
+          GH_TOKEN: ${{ secrets.PORTFOLIO_GITHUB_TOKEN || github.token }}
+        run: python3 ops/live_endpoint_probe.py
       - name: Upload portfolio health report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: portfolio-health-report
-          path: ops/reports/portfolio-health.json
+          path: |
+            ops/reports/portfolio-health.json
+            ops/reports/live-endpoints.json
           if-no-files-found: error

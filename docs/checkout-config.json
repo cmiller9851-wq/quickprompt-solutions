@@ -1,0 +1,60 @@
+{
+  "contactEmail": "cmiller9851@gmail.com",
+  "stripeAccount": "acct_1SWSFl91rcBNOGHh",
+  "plans": {
+    "convergent_solid": {
+      "name": "Convergent Solid",
+      "kind": "commercial_source_licence",
+      "priceId": "",
+      "paymentLink": "",
+      "inquirySubject": "Convergent Solid commercial source licence"
+    },
+    "cra_cpc": {
+      "name": "CRA-CPC: Sovereign Authorship Protocol",
+      "kind": "commercial_enterprise_licence",
+      "priceId": "",
+      "paymentLink": "",
+      "inquirySubject": "CRA-CPC commercial licence"
+    },
+    "atlas_pro_monthly": {
+      "name": "Atlas Pro",
+      "kind": "subscription",
+      "interval": "month",
+      "amount": "19.00",
+      "currency": "usd",
+      "priceId": "price_1UHoyl91rcBNOGHhWlBqbZDt",
+      "paymentLink": "",
+      "inquirySubject": "Atlas Pro monthly subscription"
+    },
+    "atlas_pro_annual": {
+      "name": "Atlas Pro",
+      "kind": "subscription",
+      "interval": "year",
+      "amount": "190.00",
+      "currency": "usd",
+      "priceId": "price_1UHoyl91rcBNOGHhq5eU2Jvn",
+      "paymentLink": "",
+      "inquirySubject": "Atlas Pro annual subscription"
+    },
+    "atlas_team_monthly": {
+      "name": "Atlas Team",
+      "kind": "subscription",
+      "interval": "month",
+      "amount": "79.00",
+      "currency": "usd",
+      "priceId": "price_1UHoyl91rcBNOGHhOhbAsSbZ",
+      "paymentLink": "",
+      "inquirySubject": "Atlas Team monthly subscription"
+    },
+    "atlas_team_annual": {
+      "name": "Atlas Team",
+      "kind": "subscription",
+      "interval": "year",
+      "amount": "790.00",
+      "currency": "usd",
+      "priceId": "price_1UHoym91rcBNOGHhvaS0tQsf",
+      "paymentLink": "",
+      "inquirySubject": "Atlas Team annual subscription"
+    }
+  }
+}

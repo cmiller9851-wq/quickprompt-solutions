@@ -1,0 +1,213 @@
+/* ==========================================================================
+   QuickPrompt Solutions — mobile fixes (STAGED PATCH, not deployed)
+   Dec 13, 2026. Local staging only; production originals untouched.
+
+   Where this goes when applied (see SECURITY-PATCH-NOTES.md §M):
+   - Site Worker `STYLE` template (quickprompt-site-worker-v3.js:178-192),
+     appended AFTER the existing rules so it wins on equal specificity.
+   - SOCIAL_HTML inline <style> (quickprompt-site-worker-v3.js:36) — the
+     #auth / .row / .topbar rules below are written for that surface.
+   - Landing page (KV chunks, landingHtml()/injectMeta()): append to the
+     landing <style> in the artifact, or inject via DOCK's <style id="qp-polish">
+     (quickprompt-site-worker-v3.js:117). NOTE: any new inline <script> added
+     with this CSS changes its SHA-256; the hash-CSP rewriter in handleFetch()
+     (lines 1278-1296) recomputes hashes per response, so no manual hash edit
+     is needed — but do not add script-src 'unsafe-inline' back.
+   - Viewport: page() (line 201) and SOCIAL_HTML already emit
+     width=device-width,initial-scale=1,viewport-fit=cover. Verify the KV
+     landing <meta name="viewport"> also carries viewport-fit=cover; without
+     it every env(safe-area-inset-*) below resolves to 0 on notched phones.
+   ========================================================================== */
+
+/* ---- 1. Hash / code overflow -------------------------------------------
+   Long SHA-256 hashes, seal IDs, URLs and code must wrap, never widen the
+   page. Existing STYLE line 184 covers .card,.card p,code; this extends it
+   to pre/.result/.mono/hash-bearing elements and grid children. */
+code, pre, kbd, samp, .mono, .result, .hash, [class*="hash"], [class*="seal"],
+.card, .card p, .card li, .card a, td, th {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+pre { white-space: pre-wrap; max-width: 100%; overflow-x: auto; }
+
+/* Grids: minmax(0,1fr) so a long hash in one cell cannot force the track
+   (and the page) wider than the viewport. Overrides .grid's
+   repeat(auto-fit,minmax(260px,1fr)) (STYLE line 180) and .moneypath's
+   minmax(210px,1fr) (line 190) at small widths; .formgrid (line 186)
+   already uses minmax(min(240px,100%),1fr). */
+.grid, .moneypath, .formgrid { min-width: 0; }
+.grid > *, .moneypath > *, .formgrid > *, .row > * { min-width: 0; }
+@media (max-width: 640px) {
+  .grid { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+  .moneypath { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
+  .shell { grid-template-columns: minmax(0, 1fr); } /* SOCIAL_HTML .shell */
+}
+
+/* ---- 2. Pricing stack <=390px ------------------------------------------
+   PLANS_BODY / API_PRICING_BODY / REVENUE_BODY cards (.grid > .card,
+   .price, .btn). Single column, no min-width blowout, and the smallest
+   tier button still fits a 320px viewport (320 - 40 main padding
+   - 40 card padding = 240px usable; button wraps text, never clips). */
+@media (max-width: 390px) {
+  .grid, .moneypath { grid-template-columns: minmax(0, 1fr); }
+  .card { min-width: 0; padding: 18px 16px; }
+  .price { overflow-wrap: anywhere; }
+  .price small { display: block; }
+  .card .btn, .btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; max-width: 100%; min-width: 0; margin-right: 0;
+    white-space: normal; text-align: center; overflow-wrap: anywhere;
+    padding: 11px 12px; box-sizing: border-box;
+  }
+}
+@media (max-width: 340px) { /* 320px floor */
+  main, footer { padding-left: 14px; padding-right: 14px; }
+  .card .btn, .btn { font-size: 15px; padding: 11px 8px; }
+  h1 { font-size: 1.85rem; }
+}
+
+/* ---- 3. Form controls ---------------------------------------------------
+   No control may exceed its container; >=16px font stops iOS Safari
+   focus-zoom. Existing STYLE line 185 sets width:100%/font:inherit —
+   font:inherit can still be <16px inside .small contexts, so pin it. */
+input, select, textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+  font-size: max(16px, 1em);
+  min-width: 0;
+}
+input[type="checkbox"], input[type="radio"] { max-width: 22px; }
+label { overflow-wrap: anywhere; }
+
+/* ---- 4. Tap targets >=44px ----------------------------------------------
+   Logo/brand, top nav, dock, "First published"-style meta links, and the
+   Verify button (#verifyBtn in VERIFY_BODY, line 632) + its result text.
+   Existing: .topnav nav a min-height:40px (line 179) -> 44px here;
+   @media(max-width:1080px) already sets 44px (line 182). */
+.brand, .topnav .brand, header.topbar .brand {
+  min-height: 44px; display: inline-flex; align-items: center;
+}
+.topnav nav a, .topnav nav a.cta { min-height: 44px; }
+footer nav a, footer .cols a { min-height: 44px; display: inline-flex; align-items: center; }
+.btn, button.btn, .iconbtn, .toolbar .tool { min-height: 44px; }
+.iconbtn { min-width: 44px; }
+/* "First published" / provenance meta links (landing + publicPage cards):
+   small muted links get a real hit area without changing layout rhythm. */
+.meta a, .small a, .muted a, a[href^="/verify/"], a[href^="/provenance"] {
+  display: inline-flex; align-items: center; min-height: 44px;
+  padding-top: 4px; padding-bottom: 4px;
+}
+#verifyBtn, #sealBtn, #manBtn { min-height: 48px; font-size: 16px; }
+#verifyOut, #sealOut, #manOut, .result { font-size: max(14px, .95em); line-height: 1.55; }
+
+/* ---- 5. Landscape / small-tablet top nav 761-1100px ---------------------
+   Existing @media(max-width:1080px) (line 182) already makes .topnav nav
+   overflow-x:auto with scrollbar-width:none and a right fade mask. This
+   block scopes the same treatment explicitly to 761-1100px (so the
+   <=760px dock layout is untouched), keeps the fade, and prevents the
+   brand + nav row from wrapping into a second tall row in landscape. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .topnav .in { flex-wrap: nowrap; min-width: 0; }
+  .topnav .brand { flex: 0 0 auto; }
+  .topnav nav {
+    flex: 1 1 auto; min-width: 0; margin-left: auto;
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    justify-content: flex-start; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  }
+  .topnav nav::-webkit-scrollbar { display: none; }
+  .topnav nav a { flex: 0 0 auto; white-space: nowrap; scroll-snap-align: start; }
+}
+
+/* ---- 6. Dock: compact in short viewports + hide on input focus ----------
+   Two docks exist: #qp-dock (landing, DOCK const line 117-134, already has
+   focusin/focusout JS hiding via .qp-hide) and .qp-pagedock (page() pages,
+   STYLE lines 191-192, NO focus-hide today). CSS :focus-within on body via
+   :has() covers both with no JS; dock-focus-hide.js in this folder is the
+   fallback for engines without :has(). */
+@media (max-height: 500px) {
+  /* <12% of viewport height: cap at 11dvh, drop labels, keep icons tappable.
+     Trade-off, stated plainly: at 360px height 11dvh = ~40px, just under
+     the 44px target — height cap wins here so the dock cannot cover the
+     form; width per item stays >=44px. */
+  #qp-dock, .qp-pagedock {
+    max-height: 11dvh; padding-top: 2px; padding-bottom: 2px;
+    bottom: calc(4px + env(safe-area-inset-bottom));
+  }
+  #qp-dock a, .qp-pagedock a { min-height: 0; height: 100%; padding: 2px; gap: 0; }
+  #qp-dock a .lbl, .qp-pagedock a .lbl { display: none; }
+  body { padding-bottom: calc(11dvh + 12px + env(safe-area-inset-bottom)); }
+}
+body:has(input:focus, textarea:focus, select:focus, [contenteditable]:focus)
+  :is(#qp-dock, .qp-pagedock) {
+  opacity: 0; pointer-events: none; transform: translate(-50%, 16px);
+}
+#qp-dock, .qp-pagedock { transition: opacity .18s ease, transform .18s ease; }
+@media (prefers-reduced-motion: reduce) {
+  #qp-dock, .qp-pagedock { transition: none; }
+}
+
+/* ---- 7. Standalone (installed PWA) header <=70px at 320px --------------- */
+@media (display-mode: standalone) {
+  .topnav .in, header.topbar .toprow {
+    min-height: 0; max-height: 70px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .topnav nav, header.topbar nav {
+    overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  }
+  .topnav nav::-webkit-scrollbar, header.topbar nav::-webkit-scrollbar { display: none; }
+  /* Swipe hint: the existing .topnav .in::after "›" chip (line 182) is the
+     hint; keep it visible in standalone and pin it inside the 70px bar. */
+  .topnav .in::after { bottom: 8px; }
+}
+@media (display-mode: standalone) and (max-width: 360px) {
+  .topnav .in { padding-left: 10px; padding-right: 10px; gap: 8px; }
+  .brand { font-size: 1rem; }
+  .brand em { display: none; } /* "QuickPrompt" fits 320px; full name in title/footer */
+}
+
+/* ---- 8. Community Join (SOCIAL_HTML #auth) ------------------------------
+   Tabs (#joinTab/#signinTab inside .row[role=tablist]) on ONE row; the
+   Create account button (#registerBtn) reachable on the first screen at
+   320x568: tighten card padding/label rhythm only at small heights,
+   keep 44px targets and 16px inputs. */
+#auth .row[role="tablist"] { flex-wrap: nowrap; }
+#auth .row[role="tablist"] .btn { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+#auth .row .btn { min-height: 48px; }
+#authMsg { min-height: 1.4em; overflow-wrap: anywhere; } /* error space reserved, no jump */
+#authMsg .err { color: #fca5a5; } /* matches SOCIAL_HTML .err */
+@media (max-width: 400px) and (max-height: 640px) { /* incl. 320x568 */
+  #auth.card { padding: 16px 14px; margin-top: 10px; }
+  #auth h2 { margin: 0 0 8px; font-size: 1.25rem; }
+  #auth label { margin: 8px 0 4px; }
+  #auth input { padding: 10px 12px; }
+  #auth .cf-turnstile { margin: 6px 0 !important; transform-origin: 0 0; }
+  #auth .small.muted { margin: 8px 0 0; }
+}
+
+/* ---- 9. Safe areas (viewport-fit=cover already emitted) ----------------- */
+.topnav, header.topbar {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+main, footer {
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
+@media (max-width: 900px) {
+  body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .qp-pagedock, #qp-dock {
+    bottom: calc(max(0.5rem, env(safe-area-inset-bottom)));
+    width: min(660px, calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding-left: max(6px, env(safe-area-inset-left));
+    padding-right: max(6px, env(safe-area-inset-right));
+  }
+}

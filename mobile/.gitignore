@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+
+# Generated mirror output (shell www/index.html + www/app.js stay tracked)
+www/mirror-manifest.json
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+*.apk
+*.aab
+
+# iOS build outputs
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.dSYM.zip
+
+# Signing material — never commit
+*.keystore
+*.jks
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+key.properties
+keystore.properties
+signing.properties
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+
+# Secrets / local env
+.env
+.env.*
+!.env.example

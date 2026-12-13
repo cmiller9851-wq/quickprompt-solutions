@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>QuickPrompt Solutions</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #0b0f17;
+      color: #e8edf5;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+               env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 16px;
+    }
+    header .name { font-weight: 600; }
+    button {
+      font: inherit; color: inherit; background: #1a2233;
+      border: 1px solid #2b3852; border-radius: 8px; padding: 8px 14px;
+    }
+    #offline {
+      display: none; padding: 10px 16px; background: #3a2b12; color: #f5d9a8;
+    }
+    #offline.visible { display: block; }
+    main { padding: 16px; }
+    #route { font-size: 1.1rem; font-weight: 600; word-break: break-all; }
+    #status { color: #9fb0c9; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="name">QuickPrompt Solutions</span>
+    <button id="share" type="button">Share</button>
+  </header>
+  <div id="offline" role="status">Offline. Some features may be unavailable.</div>
+  <main>
+    <div id="route">/</div>
+    <p id="status" role="status"></p>
+  </main>
+  <noscript>JavaScript is required.</noscript>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -8,6 +8,8 @@
 const ALLOWED_ORIGINS = [
   "https://quickprompt.solutions",
   "https://www.quickprompt.solutions",
+  "capacitor://localhost",
+  "https://localhost",
 ];
 
 // Hardening (Dec 12, 2026): security headers on every response,
@@ -19,6 +21,7 @@ const SEC_HEADERS = {
   "X-Frame-Options": "DENY",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Opener-Policy": "same-origin",
 };
 // Malformed percent-encoding in a path param must 404, never throw (500/1101).
 function safeDecode(v) { try { return decodeURIComponent(v); } catch { return String(v); } }
@@ -166,10 +169,13 @@ function graphIterations(v, maxIterations) {
 const _rl = new Map();
 function rateLimit(req, path) {
   let bucket = "read", limit = 900;
-  if (path.startsWith("/api/auth/")) { bucket = "auth"; limit = 30; }
+  if (path === "/api/auth/login") { bucket = "auth-login"; limit = 10; }
+  else if (path === "/api/auth/register") { bucket = "auth-register"; limit = 5; }
+  else if (path.startsWith("/api/auth/")) { bucket = "auth"; limit = 30; }
   else if (path.startsWith("/api/admin/")) { bucket = "admin"; limit = 60; }
   else if (path === "/api/seal" || path === "/api/self-check") { bucket = "seal"; limit = 30; }
   else if (path === "/api/assistant/chat") { bucket = "assistant"; limit = 60; }
+  else if (path === "/api/investors/intake") { bucket = "investor-intake"; limit = 5; }
   else if (path.startsWith("/api/investors/") || path.startsWith("/api/v1/investor/")) { bucket = "investor"; limit = 15; }
   else if (path === "/api/me/export") { bucket = "export"; limit = 10; }
   else if (path === "/api/monetization/lead" || path === "/api/monetization/quote") { bucket = "monetization"; limit = 30; }
@@ -194,11 +200,14 @@ function corsHeaders(req) {
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key, X-Approval-Token, X-Investor-Passkey, X-QP-Session",
-    "Access-Control-Allow-Credentials": "true",
     "Vary": "Origin",
   };
-  // Credentialed CORS is allowlist-only: never echo a foreign origin.
-  if (ALLOWED_ORIGINS.includes(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  // Credentialed CORS is allowlist-only: never reflect a foreign Origin.
+  // Cookies are used (qp_session), so credentials stay — allowlisted only.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Credentials"] = "true";
+  }
   return headers;
 }
 
@@ -238,7 +247,12 @@ function wantsCookieSession(req) {
 // the secret is configured; unconfigured (tests/dev) skips so the gate is
 // never silently claimed. Token is single-use, verified server-side.
 async function verifyTurnstile(req, env, body) {
-  if (!env.TURNSTILE_SECRET_KEY) return { ok: true, configured: false };
+  if (!env.TURNSTILE_SECRET_KEY) {
+    // TURNSTILE_REQUIRED=1 (production): missing secret fails closed.
+    // Unset in tests/dev only; never disables verification when set.
+    if (env.TURNSTILE_REQUIRED === "1") return { ok: false, configured: false, error: "bot check required \u2014 complete the verification and retry" };
+    return { ok: true, configured: false };
+  }
   const token = body && typeof body.turnstile_token === "string" ? body.turnstile_token : "";
   if (!token) return { ok: false, configured: true, error: "bot check required — complete the verification and retry" };
   try {
@@ -1200,6 +1214,17 @@ async function myExport(req, env) {
 }
 
 async function health(req, env) {
+  const url = new URL(req.url);
+  if (url.searchParams.get("detail") === "1") {
+    const admin = authenticateAdmin(req, env);
+    if (!admin || !admin.ok) return json(req, { ok: false, error: "unauthorized" }, 401);
+    return healthDetail(req, env);
+  }
+  let ok = false;
+  if (env.DB) { try { await env.DB.prepare("SELECT 1").first(); ok = true; } catch { ok = false; } }
+  return json(req, { ok }, ok ? 200 : 503);
+}
+async function healthDetail(req, env) {
   let database = "unconfigured";
   if (env.DB) {
     try {

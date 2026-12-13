@@ -4,3 +4,35 @@ ops/reports/*.json
 
 __pycache__/
 *.pyc
+
+# Secrets / credentials — never commit
+.env
+.env.*
+!.env.example
+.secrets.json
+*-secrets.json
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+*.mobileprovision
+key.properties
+
+# Deploy artifacts / KV chunks / databases
+*_args.json
+kv_put_*.json
+deploy_*_args*.json
+*.db
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+backups/
+
+# Node / Capacitor build outputs
+node_modules/
+mobile/android/
+mobile/ios/
+mobile/www/mirror-manifest.json
+dist/

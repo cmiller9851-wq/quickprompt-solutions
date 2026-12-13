@@ -1,0 +1,1 @@
+{"applinks":{"details":[{"appIDs":["TEAMID.solutions.quickprompt.app"],"components":[{"/":"/api/*","exclude":true},{"/":"/.well-known/*","exclude":true},{"/":"/*"}]}]}}

@@ -9,7 +9,7 @@ gh auth status
 python3 ops/independent_ops.py
 ```
 
-The operator uses the active `gh` credential or `GH_TOKEN`; it never stores a token in the repository and never prints one. The credential must be able to read 52 repositories under `cmiller9851-wq` and 1 repository under `corycardsmem-byte`. If fewer than 53 are visible, the run returns `attention_required` and does not claim portfolio health.
+The operator uses the active `gh` credential or `GH_TOKEN`; it never stores a token in the repository and never prints one. The credential must be able to read the 53-repository core baseline under `cmiller9851-wq` and `corycardsmem-byte`, plus any explicitly classified managed auxiliaries. If the core baseline is not visible, or an observed repository is not classified, the run returns `attention_required` and does not claim portfolio health.
 
 ## Durable scheduling
 

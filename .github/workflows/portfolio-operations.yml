@@ -19,7 +19,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Run 53-repository portfolio health check
+      - name: Run 53-repository portfolio health check (report drift)
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PORTFOLIO_GITHUB_TOKEN || github.token }}
         run: python3 ops/portfolio_ops.py

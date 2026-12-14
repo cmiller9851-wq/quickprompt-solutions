@@ -1,6 +1,10 @@
 # Generated operations reports
 ops/reports/*.json
+ops/reports/*.csv
 !ops/reports/.gitkeep
+
+# Private settlement input; provision out-of-band on an approved runner.
+ops/evidence/conversation_archive.json
 
 __pycache__/
 *.pyc

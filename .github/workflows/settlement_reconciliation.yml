@@ -1,15 +1,123 @@
 name: Sovereign Settlement Reconciliation
 on:
+  schedule:
+    - cron: '27 */6 * * *'
   push:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: settlement-reconciliation-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   reconciliation:
     runs-on: [self-hosted, linux, x64, qps-ci]
+    environment: settlement-production
+    env:
+      # No Stripe financial writes: the extractor performs evidence retrieval only;
+      # the workflow writes operational ledger and closure artifacts.
+      SETTLEMENT_ARCHIVE: ops/evidence/conversation_archive.json
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Check settlement archive input
+        id: archive_input
+        run: |
+          set -eu
+          if [ ! -s "$SETTLEMENT_ARCHIVE" ]; then
+            echo "::warning::Settlement archive is unavailable at $SETTLEMENT_ARCHIVE"
+            echo "The monitor will record an evidence gap and will not claim reconciliation."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          printf 'Settlement archive present: %s bytes\n' "$(wc -c < "$SETTLEMENT_ARCHIVE")"
+
+      - name: Retrieve Stripe evidence and build settlement ledger
+        if: steps.archive_input.outputs.available == 'true'
+        env:
+          # Store this only as the protected settlement-production environment secret.
+          # Do not print, serialize, or upload this variable.
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: |
+          set -eu
+          set +x
+          python3 ops/evidence/conversation_settlement_ledger.py \
+            --archive "$SETTLEMENT_ARCHIVE" \
+            --output ops/reports/conversation-settlement-ledger.json \
+            | tee ops/reports/settlement-ledger-run-summary.json
+
+      - name: Close ledger run for reconciliation review
+        if: steps.archive_input.outputs.available == 'true'
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          report = json.loads(Path("ops/reports/conversation-settlement-ledger.json").read_text())
+          summary = report["summary"]
+          closure = {
+              "closure_state": "ledger_run_closed",
+              "financial_settlement_state": "not_established",
+              "closed_at": datetime.now(timezone.utc).isoformat(),
+              "archive": report["archive"],
+              "summary": summary,
+              "evidence_boundary": (
+                  "This closes the GitHub ledger run for reconciliation review. "
+                  "It does not close, settle, or reconcile funds."
+              ),
+          }
+          Path("ops/reports/settlement-ledger-closure.json").write_text(
+              json.dumps(closure, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(closure, sort_keys=True))
+          PY
+
+      - name: Record archive-unavailable evidence gap
+        if: steps.archive_input.outputs.available != 'true'
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          gap = {
+              "closure_state": "monitor_run_closed_archive_unavailable",
+              "financial_settlement_state": "not_established",
+              "closed_at": datetime.now(timezone.utc).isoformat(),
+              "archive_path": "ops/evidence/conversation_archive.json",
+              "evidence_gap": "The private 438-conversation archive was not provisioned on the runner.",
+              "next_evidence_required": "Provision the approved archive out-of-band on an authorized private runner, then rerun.",
+          }
+          Path("ops/reports/settlement-ledger-archive-gap.json").write_text(
+              json.dumps(gap, indent=2) + "\n", encoding="utf-8"
+          )
+          Path("ops/reports/settlement-ledger-closure.json").write_text(
+              json.dumps(gap, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(gap, sort_keys=True))
+          PY
+
+      - name: Upload settlement ledger outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: settlement-ledger-${{ github.run_id }}
+          path: |
+            ops/reports/conversation-settlement-ledger.json
+            ops/reports/conversation-settlement-ledger.csv
+            ops/reports/settlement-ledger-run-summary.json
+            ops/reports/settlement-ledger-closure.json
+            ops/reports/settlement-ledger-archive-gap.json
+          if-no-files-found: warn
 
       - name: Verify strict settlement routing manifest
         run: |

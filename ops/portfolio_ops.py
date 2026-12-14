@@ -12,6 +12,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "ops" / "reports" / "portfolio-health.json"
 OWNERS = {"cmiller9851-wq": 52, "corycardsmem-byte": 1}
+# Repositories created by approved tooling are reported separately from the
+# 53-repository core baseline; they do not become evidence of ownership or
+# silently change the expected core inventory.
+MANAGED_AUXILIARIES = {
+    "cmiller9851-wq/Holiday-Activity": "Working Copy app",
+    "cmiller9851-wq/ai-software-factory": "worker bot: AI coding-agent factory",
+    "cmiller9851-wq/unauthorized-use-tracker": "worker bot: draft-only unauthorized-use tracker",
+}
 REQUIRED_QUICKPROMPT_PATHS = [
     "ops/validate_operations.py",
     "ops/metrics/kpi_schema.json",
@@ -71,9 +79,20 @@ def main() -> int:
                 "archived": sum(bool(repo.get("isArchived")) for repo in repos),
                 "default_branch_missing": missing_branch,
             }
-            if len(repos) != expected:
-                errors.append(f"{owner}: expected {expected}, observed {len(repos)}")
-                owner_results[owner]["count_gap"] = expected - len(repos)
+            managed_for_owner = sorted(
+                str(repo.get("nameWithOwner"))
+                for repo in repos
+                if str(repo.get("nameWithOwner")) in MANAGED_AUXILIARIES
+            )
+            core_observed = len(repos) - len(managed_for_owner)
+            owner_results[owner]["managed_auxiliaries"] = managed_for_owner
+            owner_results[owner]["core_observed"] = core_observed
+            if core_observed != expected:
+                errors.append(
+                    f"{owner}: expected {expected} core repositories, "
+                    f"observed {core_observed} after managed auxiliaries"
+                )
+                owner_results[owner]["count_gap"] = expected - core_observed
                 owner_results[owner]["visibility_gap"] = True
             if missing_branch:
                 errors.append(f"{owner}: repository missing default branch")
@@ -83,10 +102,19 @@ def main() -> int:
             errors.append(f"{owner}: GitHub inventory failed ({type(exc).__name__})")
 
     full_names = sorted(str(repo.get("nameWithOwner")) for repo in all_repos)
+    managed_auxiliaries = [
+        name for name in full_names if name in MANAGED_AUXILIARIES
+    ]
+    unexplained_names = [
+        name for name in full_names if name not in MANAGED_AUXILIARIES
+    ]
     if len(full_names) != len(set(full_names)):
         errors.append("portfolio: duplicate full repository names")
-    if len(full_names) != sum(OWNERS.values()):
-        errors.append(f"portfolio: expected {sum(OWNERS.values())}, observed {len(full_names)}")
+    if len(unexplained_names) != sum(OWNERS.values()):
+        errors.append(
+            f"portfolio: expected {sum(OWNERS.values())} core repositories, "
+            f"observed {len(unexplained_names)} after managed auxiliaries"
+        )
 
     quickprompt_paths: dict[str, bool] = {}
     for path in REQUIRED_QUICKPROMPT_PATHS:
@@ -105,6 +133,11 @@ def main() -> int:
             "expected_total": sum(OWNERS.values()),
             "observed_total": len(full_names),
             "unique_total": len(set(full_names)),
+            "managed_auxiliaries": [
+                {"name": name, "reason": MANAGED_AUXILIARIES[name]}
+                for name in managed_auxiliaries
+            ],
+            "unexplained_repository_count": len(unexplained_names) - sum(OWNERS.values()),
             "repository_names_redacted_to_metadata_only": True,
         },
         "quickprompt_controls": quickprompt_paths,
@@ -113,7 +146,13 @@ def main() -> int:
     }
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"status": report["status"], "expected_total": 53, "observed_total": len(full_names), "errors": len(errors)}))
+    print(json.dumps({
+        "status": report["status"],
+        "expected_core_total": sum(OWNERS.values()),
+        "observed_total": len(full_names),
+        "managed_auxiliaries": len(managed_auxiliaries),
+        "errors": len(errors),
+    }))
     return 1 if errors else 0
 
 

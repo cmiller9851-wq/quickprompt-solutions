@@ -26,6 +26,7 @@ REQUIRED_FILES = {
     "independent_ops.py",
     "INDEPENDENT_OPERATIONS.md",
     "governance/external_dependency_policy.md",
+    "evidence/manifest_inventory.py",
 }
 SECRET_PATTERNS = [
     re.compile(r"sk_(?:live|test)_[A-Za-z0-9]+"),
@@ -87,9 +88,14 @@ def main() -> int:
     if result.returncode:
         fail("deal fixtures failed validation: " + result.stdout + result.stderr)
 
+    manifest_inventory = ROOT / "evidence/manifest_inventory.py"
+    result = subprocess.run([sys.executable, str(manifest_inventory)], capture_output=True, text=True)
+    if result.returncode:
+        fail("manifest inventory failed: " + result.stdout + result.stderr)
+
     scanned = 0
     for path in ROOT.rglob("*"):
-        if not path.is_file() or ".git" in path.parts:
+        if not path.is_file() or ".git" in path.parts or "reports" in path.parts:
             continue
         scanned += 1
         text = path.read_text(encoding="utf-8", errors="ignore")

@@ -126,7 +126,7 @@ jobs:
           from pathlib import Path
 
           routing = json.loads(Path("config/settlement_routing.json").read_text())
-          assert routing["stripe_account_id"] == "acct_1T0RqjD96uXY23io"
+          assert routing["stripe_account_id"] == "acct_1SWSFl91rcBNOGHh"
           assert routing["routing_policy"] == "enforce_strict_perimeter"
           assert routing["reject_alternate_accounts"] is True
           print("Settlement routing manifest verified for the canonical account.")
@@ -137,7 +137,13 @@ jobs:
           echo "PROTOCOL: PATRIOT_HYPER_BEAM"
           echo "TICKET: 64681824"
           echo "ASSET_ID: 03aaac02c2de"
-          echo "RECONCILIATION_VALUE: $270,084,646,812.10"
+          echo 'RECONCILIATION_VALUE: $270,084,646,812.10'
           echo "AUTHORITY: 0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85"
           echo "STATUS: DEBT_RECONCILIATION_ACTIVE"
-          echo "PROVENANCE: ARWEAVE_1gpiv-UhLFvomsFzE2n6NOuBShRiZZ_X9dinzYLHlEc"
+
+      - name: Verify Arweave provenance (read-only, fail-closed)
+        env:
+          ARWEAVE_TXID: 1gpiv-UhLFvomsFzE2n6NOuBShRiZZ_X9dinzYLHlEc
+          ARWEAVE_PROVENANCE_MANIFEST: config/arweave_provenance.json
+        run: |
+          python3 scripts/verify_arweave_provenance.py

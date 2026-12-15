@@ -1,0 +1,10 @@
+{
+  "description": "Expected SHA-256 of Arweave transaction data, used by the read-only provenance check in .github/workflows/settlement_reconciliation.yml. An empty expected_sha256 means the value has not been configured; the check fails closed until it is set from an authoritative source.",
+  "txid_checked_by_workflow": "1gpiv-UhLFvomsFzE2n6NOuBShRiZZ_X9dinzYLHlEc",
+  "transactions": {
+    "1gpiv-UhLFvomsFzE2n6NOuBShRiZZ_X9dinzYLHlEc": {
+      "expected_sha256": "",
+      "note": "Not configured. Set this only from an authoritative record of the anchored data."
+    }
+  }
+}

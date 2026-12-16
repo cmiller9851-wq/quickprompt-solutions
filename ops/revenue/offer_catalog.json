@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "catalog_version": 1,
+  "owner": "Cory Miller / QuickPrompt Solutions",
+  "status": "operating_design",
+  "products": [
+    {
+      "product_id": "atlas-ai-agent-subscription",
+      "name": "Atlas AI Agent subscription",
+      "revenue_model": "recurring_subscription",
+      "buyer": "Teams needing an authenticated AI workspace and operational agent workflows",
+      "primary_repository": "https://github.com/cmiller9851-wq/atlas-ai-agent",
+      "implemented_surfaces": ["plans", "billing", "checkout", "payment_collection", "stripe_webhook", "subscription_tests"],
+      "required_before_live_sale": ["approved_plan_and_price", "customer_terms", "authenticated_webhooks", "entitlement_mapping", "refund_and_cancellation_policy", "provider_account_confirmation"],
+      "control_layers": {"cra": "containment_and_verification_only", "aegis": "authorization_only", "settlement": "processor_to_bank_reconciliation_only"},
+      "status": "product_surface_present; commercial launch configuration pending"
+    },
+    {
+      "product_id": "cra-provenance-containment-assessment",
+      "name": "CRA provenance and containment assessment",
+      "revenue_model": "fixed_scope_professional_service",
+      "buyer": "Organizations needing AI workflow provenance and control assessment",
+      "primary_repository": "https://github.com/cmiller9851-wq/CRAprotocol",
+      "implemented_surfaces": ["schemas", "validators", "deterministic_checks", "evidence_workflows"],
+      "required_before_live_sale": ["statement_of_work", "scope_definition", "deliverable_acceptance", "confidentiality_terms", "customer_evidence_process", "price_approval"],
+      "control_layers": {"cra": "assessment_and_verification", "aegis": "authorization_of_sensitive_actions", "settlement": "invoice_and_receipt_reconciliation"},
+      "status": "service candidate; offer and contract package pending"
+    },
+    {
+      "product_id": "revenue-evidence-reconciliation",
+      "name": "Revenue evidence and settlement reconciliation implementation",
+      "revenue_model": "implementation_plus_monitoring",
+      "buyer": "Businesses that need processor, settlement, bank-credit, and exception reconciliation",
+      "primary_repository": "https://github.com/cmiller9851-wq/settlement-reconciliation-monitor",
+      "implemented_surfaces": ["business_lifecycle", "settlement_gates", "evidence_hashing", "reconciliation", "execution_boundary"],
+      "required_before_live_sale": ["data_source_inventory", "access_authorization", "retention_terms", "supported_rail_definition", "implementation_quote", "customer_acceptance_process"],
+      "control_layers": {"cra": "not_the_product_boundary", "aegis": "authorization_and_review", "settlement": "primary_financial_reconciliation_boundary"},
+      "status": "implementation candidate; customer onboarding package pending"
+    },
+    {
+      "product_id": "enterprise-ai-systems-hardening",
+      "name": "Enterprise AI systems architecture and hardening",
+      "revenue_model": "professional_services",
+      "buyer": "Organizations needing architecture, CI, provenance, deployment, and operational controls",
+      "primary_repository": "https://github.com/cmiller9851-wq/quickprompt-solutions",
+      "implemented_surfaces": ["repository_control_patterns", "deal_schema", "operations_runbooks", "provenance_controls"],
+      "required_before_live_sale": ["scope_and_fee", "contract", "background_ip_terms", "customer_acceptance_tests", "support_boundary"],
+      "control_layers": {"cra": "containment_and_verification", "aegis": "authorization", "settlement": "quote_to_cash_reconciliation"},
+      "status": "service candidate; statement-of-work template pending"
+    }
+  ],
+  "commercial_state_machine": [
+    "prospect",
+    "qualified",
+    "offer_draft",
+    "quote_approved",
+    "contract_accepted",
+    "invoice_issued",
+    "payment_succeeded",
+    "delivery_in_progress",
+    "delivery_accepted",
+    "processor_settled",
+    "bank_credit_verified",
+    "reconciled",
+    "exception"
+  ],
+  "prohibited_inferences": [
+    "repository_presence_is_not_customer_acceptance",
+    "valuation_text_is_not_revenue",
+    "processor_balance_is_not_beneficiary_receipt",
+    "settlement_instruction_is_not_settlement",
+    "successful_ci_is_not_product_market_fit"
+  ]
+}

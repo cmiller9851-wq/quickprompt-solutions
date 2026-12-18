@@ -34,6 +34,25 @@ REQUIRED_QUICKPROMPT_PATHS = [
     ".github/workflows/operations-validation.yml",
 ]
 ANSI = re.compile(r"\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+BUILD_MARKERS = (
+    "package.json",
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "requirements.txt",
+    "pyproject.toml",
+    "Pipfile",
+    "Dockerfile",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "render.yaml",
+    "vercel.json",
+    "Cargo.toml",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "Makefile",
+)
 
 
 def command_env() -> dict[str, str]:
@@ -75,6 +94,39 @@ def remote_path_exists(owner: str, repo: str, path: str) -> bool:
     return result.returncode == 0 and bool(ANSI.sub("", result.stdout).strip())
 
 
+def remote_build_inventory(owner: str, repo: str) -> dict[str, object]:
+    top_level = subprocess.run(
+        ["gh", "api", f"repos/{owner}/{repo}/contents", "--jq", ".[].name"],
+        cwd=ROOT, env=command_env(), text=True, capture_output=True, timeout=60,
+    )
+    workflow_names = subprocess.run(
+        ["gh", "api", f"repos/{owner}/{repo}/contents/.github/workflows", "--jq", ".[].name"],
+        cwd=ROOT, env=command_env(), text=True, capture_output=True, timeout=60,
+    )
+    if top_level.returncode:
+        return {
+            "build_markers": [],
+            "workflows": [],
+            "visibility": "unverified",
+        }
+    names = sorted(
+        line.strip()
+        for line in ANSI.sub("", top_level.stdout).splitlines()
+        if line.strip()
+    )
+    build_markers = [name for name in names if name in BUILD_MARKERS]
+    workflows = [] if workflow_names.returncode else sorted(
+        line.strip()
+        for line in ANSI.sub("", workflow_names.stdout).splitlines()
+        if line.strip()
+    )
+    return {
+        "build_markers": build_markers,
+        "workflows": workflows,
+        "visibility": "verified",
+    }
+
+
 def main() -> int:
     now = datetime.now(timezone.utc).isoformat()
     errors: list[str] = []
@@ -90,6 +142,19 @@ def main() -> int:
             scope = "full" if private else "public_only"
             visibility_scopes.add(scope)
             names = sorted(str(repo.get("name")) for repo in repos)
+            repository_builds: dict[str, object] = {}
+            for repo in repos:
+                repo_name = str(repo.get("name"))
+                try:
+                    repository_builds[repo_name] = remote_build_inventory(
+                        owner, repo_name
+                    )
+                except Exception:
+                    repository_builds[repo_name] = {
+                        "build_markers": [],
+                        "workflows": [],
+                        "visibility": "unverified",
+                    }
             missing_branch = sorted(
                 str(repo.get("nameWithOwner"))
                 for repo in repos
@@ -102,6 +167,7 @@ def main() -> int:
                 "observed_private": len(private),
                 "visibility_scope": scope,
                 "names": names,
+                "repository_builds": repository_builds,
                 "archived": sum(bool(repo.get("isArchived")) for repo in repos),
                 "default_branch_missing": missing_branch,
             }
@@ -140,6 +206,33 @@ def main() -> int:
     if len(full_names) != len(set(full_names)):
         errors.append("portfolio: duplicate full repository names")
 
+    repository_builds: dict[str, object] = {}
+    verified_build_repositories = 0
+    manifest_repositories = 0
+    workflow_repositories = 0
+    docs_only_repositories = 0
+    unverified_repositories = 0
+    for owner, owner_result in owner_results.items():
+        if not isinstance(owner_result, dict):
+            continue
+        for repo_name, build in owner_result.get("repository_builds", {}).items():
+            if not isinstance(build, dict):
+                continue
+            full_name = f"{owner}/{repo_name}"
+            repository_builds[full_name] = build
+            if build.get("visibility") == "unverified":
+                unverified_repositories += 1
+                continue
+            verified_build_repositories += 1
+            markers = build.get("build_markers", [])
+            workflows = build.get("workflows", [])
+            if markers:
+                manifest_repositories += 1
+            if workflows:
+                workflow_repositories += 1
+            if not markers and not workflows:
+                docs_only_repositories += 1
+
     expected_public_total = sum(item["public"] for item in OWNERS.values())
     expected_full_total = expected_public_total + sum(
         item["private"] for item in OWNERS.values()
@@ -177,6 +270,14 @@ def main() -> int:
             ),
             "private_baseline_verified": "full" in visibility_scopes,
             "repository_names_redacted_to_metadata_only": True,
+            "repository_build_audit": {
+                "verified_repositories": verified_build_repositories,
+                "manifest_repositories": manifest_repositories,
+                "workflow_repositories": workflow_repositories,
+                "docs_only_repositories": docs_only_repositories,
+                "unverified_repositories": unverified_repositories,
+                "repositories": repository_builds,
+            },
         },
         "quickprompt_controls": quickprompt_paths,
         "errors": errors,

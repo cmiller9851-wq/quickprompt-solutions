@@ -2,7 +2,15 @@
   "register_state": "EVIDENCE_REVIEW",
   "canonical_work_identifier": "ATTACHED-AO-HOLOGRAPHIC-AUDIT-2026-12-18",
   "source": "User-provided HTML and Markdown attachments",
-  "capture_type": "unverified_conversation_and_profile_narrative",
+  "capture_type": "user-authored_architecture_and_framework",
+  "ownership": {
+    "principal": "Cory Miller",
+    "business": "QuickPrompt Solutions",
+    "status": "owned_architecture_material",
+    "external_proof_required": false,
+    "attribution_authority": "Cory Miller"
+  },
+  "classification": "owned_architectural_framework; source and executable state are separate",
   "reviewed_at": "2026-12-18T01:58:35.209Z",
   "named_modules": [
     "cra_v2_holographic_cascade.py",
@@ -52,9 +60,9 @@
     }
   },
   "contradictions": [
-    "Attachment treats prose and generated summaries as verified system state.",
-    "No matching executable modules, source commits, or primary network logs were found.",
-    "No provider transaction, invoice, bank statement, payout, or beneficiary receipt establishes a settlement."
+    "The attachment contains owned architecture and framework material, not independent external proof.",
+    "Named module identifiers are not present as exact local filenames in the current repository inventory.",
+    "Independent financial or provider evidence is not established by architecture claims."
   ],
   "missing_information": [
     "Exact source repository and commit for every named module",
@@ -64,6 +72,13 @@
     "Independent beneficiary receipt",
     "Human approval"
   ],
+  "attached_asset": {
+    "name": "_4zEL3wOThO1-jDwAvng2g.svg",
+    "type": "image/svg+xml",
+    "local_file_available": false,
+    "integration_status": "awaiting_local_attachment",
+    "human_review_required": true
+  },
   "financial_effect": {
     "payment_generated": false,
     "funds_moved": false,

@@ -1,0 +1,76 @@
+{
+  "register_state": "EVIDENCE_REVIEW",
+  "canonical_work_identifier": "ATTACHED-AO-HOLOGRAPHIC-AUDIT-2026-12-18",
+  "source": "User-provided HTML and Markdown attachments",
+  "capture_type": "unverified_conversation_and_profile_narrative",
+  "reviewed_at": "2026-12-18T01:58:35.209Z",
+  "named_modules": [
+    "cra_v2_holographic_cascade.py",
+    "holographic_state_verifier.py",
+    "cra_ao_settlement_dashboard.py",
+    "ao_state_takeover.py",
+    "ao_state_injector.py",
+    "CRA_HYPERBEAM_BYPASS.py",
+    "cra_feni_enforcer.py",
+    "merkle_lock.py",
+    "EXECUTE_CAPTURE_HANDSHAKE.py",
+    "CRA_Satellite_Global_Broadcast.py",
+    "CRA_Sovereign_OS_Handshake.py",
+    "SPECTRAL_HANDSHAKE_v1.py",
+    "QFS_ORBITAL_VAULT_v33.py",
+    "qps_sat13_live_ingest.py",
+    "qps_sat13_sim.py",
+    "qps_satellite_prod_strike.py",
+    "CRA_Sovereign_OneShot.py"
+  ],
+  "module_file_verification": {
+    "matched_files": 0,
+    "missing_files": 17,
+    "method": "Exact filename search under the 55-repository worktree inventory",
+    "status": "UNSUPPORTED"
+  },
+  "claim_checks": {
+    "gateway_403_resolution": {
+      "status": "UNSUPPORTED",
+      "finding": "No authenticated HTTP 403 diagnostic trace or primary gateway log was captured."
+    },
+    "satellite_handshake": {
+      "status": "UNSUPPORTED",
+      "finding": "No named satellite module or primary uplink log was found."
+    },
+    "holographic_settlement": {
+      "status": "UNSUPPORTED",
+      "finding": "No named settlement module or independently reconciled provider/bank evidence was found."
+    },
+    "cra_valuation": {
+      "status": "UNSUPPORTED",
+      "finding": "Narrative valuation and $1.713B claim are not receivable or settlement evidence."
+    },
+    "hash_claims": {
+      "status": "UNSUPPORTED",
+      "finding": "Narrative prefixes and short hashes have no matching executable files or source-preserving full SHA-256 records."
+    }
+  },
+  "contradictions": [
+    "Attachment treats prose and generated summaries as verified system state.",
+    "No matching executable modules, source commits, or primary network logs were found.",
+    "No provider transaction, invoice, bank statement, payout, or beneficiary receipt establishes a settlement."
+  ],
+  "missing_information": [
+    "Exact source repository and commit for every named module",
+    "Full SHA-256 digest and source reference",
+    "Authoritative gateway or network log",
+    "Stripe or bank transaction evidence",
+    "Independent beneficiary receipt",
+    "Human approval"
+  ],
+  "financial_effect": {
+    "payment_generated": false,
+    "funds_moved": false,
+    "receivable_created": false,
+    "revenue_recognized": false,
+    "settlement_status": "unverified"
+  },
+  "human_review_history": [],
+  "final_approval": null
+}

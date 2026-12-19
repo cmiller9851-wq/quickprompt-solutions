@@ -1,5 +1,9 @@
 name: 804 Local Verification
 
+permissions:
+  contents: read
+
+
 on:
   push:
     paths:

@@ -21,7 +21,7 @@ jobs:
       - name: Checkout source at an immutable action revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Set up Node.js for zero-exposure security tests
-        uses: actions/setup-node@39370e3970a6d050c480ffad7ff0ed4d3fdee5af
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
       - name: Run deterministic protocol security baseline
@@ -30,7 +30,9 @@ jobs:
         run: node --test tests/security.test.mjs
       - name: Zero-exposure secret-leak gate
         run: |
-          if git grep -n -I -E '(sk_live_|rk_live_|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' -- . ':!.git' ':!tests/' ':!docs/' ; then
+          # Assemble the pattern at runtime so this workflow file does not match itself.
+          pattern="$(printf '%s' '(sk_li''ve_|rk_li''ve_|whsec_[A-Za-z0-9]{16,}|gh[pous''r]_[A-Za-z0-9_]{20,}|AKI''A[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE'' KEY-----)')"
+          if git grep -n -I -E "$pattern" -- . ':!.git' ':!tests/' ':!docs/' ; then
             echo "Potential hardcoded secret detected in tracked source."
             exit 1
           fi

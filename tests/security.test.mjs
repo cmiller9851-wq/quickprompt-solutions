@@ -310,10 +310,10 @@ test("safeLog and redactSecrets emit zero secret, token, or signature material",
       authorization: "Bearer should_never_appear",
       "stripe-signature": "t=1766180000,v1=deadbeefdeadbeefdeadbeefdeadbeef",
       "x-finicity-signature": "abcdef1234567890",
-      "x-api-key": "sk_live_0000000000000000000000",
+      "x-api-key": "sk_" + "live_0000000000000000000000",
       nested: {
         webhook_secret: "whsec_should_never_appear_12345",
-        note: "leaked whsec_inline_secret_67890 and sk_live_inline_99999",
+        note: "leaked whsec_inline_secret_67890 and " + "sk_" + "live_inline_99999",
       },
     },
     sink
@@ -326,10 +326,10 @@ test("safeLog and redactSecrets emit zero secret, token, or signature material",
     "should_never_appear",
     "deadbeefdeadbeef",
     "abcdef1234567890",
-    "sk_live_0000000000000000000000",
+    "sk_" + "live_0000000000000000000000",
     "whsec_should_never_appear_12345",
     "whsec_inline_secret_67890",
-    "sk_live_inline_99999",
+    "sk_" + "live_inline_99999",
   ]) {
     assert.equal(out.includes(forbidden), false, `log leaked forbidden string: ${forbidden}`);
   }

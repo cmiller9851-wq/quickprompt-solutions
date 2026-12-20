@@ -1,3 +1,12 @@
+import {
+  enforceHttps,
+  redactSecretText,
+  timingSafeEqual,
+  verifyBearerToken,
+  verifyCapabilityToken,
+  verifyWebhookSignature,
+} from "./security.js";
+
 // Atlas API — Cloudflare Worker implementation
 // QuickPrompt Solutions. Port of the FastAPI reference implementation
 // (~/workspace/production/atlas-api/, 40/40 tests) to Workers + D1.
@@ -296,32 +305,23 @@ async function sha256Hex(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-// Auth: Bearer API_TOKEN (service identity). Fail-closed.
-// Returns {ok:true} | {ok:false, status, code, message}
+// Auth: Bearer API_TOKEN (+ API_TOKEN_PREVIOUS overlap rotation). Fail-closed + HTTPS enforced.
+// Returns {ok:true, actor, slot, rotated} | {ok:false, status, code, message}
 function authenticate(req, env) {
-  if (!env.API_TOKEN || env.API_TOKEN.length < 32) {
-    return { ok: false, status: 503, code: "SERVICE_UNAVAILABLE", message: "API authentication is not configured" };
-  }
-  const header = req.headers.get("Authorization") || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || !timingSafeEqual(token, env.API_TOKEN)) {
-    return { ok: false, status: 401, code: "UNAUTHORIZED", message: "Unauthorized" };
-  }
-  return { ok: true, actor: "service:api-token" };
+  return verifyBearerToken(req, env, {
+    primaryKey: "API_TOKEN",
+    previousKey: "API_TOKEN_PREVIOUS",
+    minLength: 32,
+    actor: "service:api-token",
+    requireHttps: true,
+  });
 }
 
 // Audit details are evidence, never a secret store: redact credential-shaped,
 // financial-identifier, wallet, email, and dollar-amount patterns before the
 // hash is computed, so the chain itself can be shown without leaking values.
 function sanitizeAuditText(value) {
-  return String(value ?? "")
+  return redactSecretText(String(value ?? ""))
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
     .replace(/\bqp_inv_[A-Za-z0-9]+/g, "[redacted-passkey]")
     .replace(/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]+/g, "[redacted-key]")
@@ -1248,15 +1248,13 @@ async function healthDetail(req, env) {
 // Human admin gate: only the ADMIN_TOKEN holder grants permissions/approvals.
 // The service identity (API_TOKEN) can never grant itself anything.
 function authenticateAdmin(req, env) {
-  if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32) {
-    return { ok: false, status: 503, code: "SERVICE_UNAVAILABLE", message: "Admin gate is not configured" };
-  }
-  const header = req.headers.get("Authorization") || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || !timingSafeEqual(token, env.ADMIN_TOKEN)) {
-    return { ok: false, status: 401, code: "UNAUTHORIZED", message: "Unauthorized" };
-  }
-  return { ok: true, actor: "human:admin" };
+  return verifyBearerToken(req, env, {
+    primaryKey: "ADMIN_TOKEN",
+    previousKey: "ADMIN_TOKEN_PREVIOUS",
+    minLength: 32,
+    actor: "human:admin",
+    requireHttps: true,
+  });
 }
 
 // Permission registry check: deny by default.
@@ -1391,26 +1389,24 @@ async function agentChat(req, env) {
 }
 
 async function stripeWebhook(req, env) {
-  if (!env.STRIPE_WEBHOOK_SECRET) {
-    return json(req, { error: "webhook not configured" }, 503);
-  }
-  const signature = req.headers.get("Stripe-Signature") || "";
   const payload = await req.text();
-  const parts = Object.fromEntries(
-    signature.split(",").map((p) => p.split("=").map((s) => s.trim()))
-  );
-  if (!parts.t || !parts.v1) return json(req, { error: "invalid signature" }, 400);
-  if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) {
-    return json(req, { error: "stale webhook timestamp" }, 400);
+  if (payload.length > 1048576) {
+    return json(req, { error: "payload too large" }, 413);
   }
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
-  );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(parts.t + "." + payload));
-  const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (!timingSafeEqual(expected, parts.v1)) {
-    return json(req, { error: "invalid signature" }, 400);
+  const sigCheck = await verifyWebhookSignature({
+    req,
+    env,
+    rawBody: payload,
+    headerName: "Stripe-Signature",
+    primaryKey: "STRIPE_WEBHOOK_SECRET",
+    previousKey: "STRIPE_WEBHOOK_SECRET_PREVIOUS",
+    expectedPaths: ["/api/webhooks/stripe", "/api/stripe/webhook"],
+    toleranceSeconds: 300,
+    format: "stripe",
+    requireHttps: true,
+  });
+  if (!sigCheck.ok) {
+    return json(req, { error: sigCheck.message, code: sigCheck.code }, sigCheck.status);
   }
   let event;
   try {

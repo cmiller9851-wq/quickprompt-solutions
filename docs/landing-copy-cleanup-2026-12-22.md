@@ -47,6 +47,35 @@ Landing page (KV page, reconstructed from live chunks, SHA-verified):
 2. `build_qp_worker_kv.py --run` with the cleaned landing HTML
    (chunks already in KV; builder re-verifies).
 3. Wait 45–60s KV propagation, `deploy_qp_worker.py --run`, purge cache.
-4. Curl-verify `/`, `/plans`, `/audits`, `/policies/payments`, `/hub`.
+4. Curl-verify `/`, `/plans`, `/audits`, `/policies/payments`, `/hub`,
+   `/terms`, `/privacy`, `/disclaimer`, `/security`, `/about`.
 
 See `docs/claim-to-code-parity-ledger.md` for claim-by-claim status.
+
+## Legal pages added (2026-12-22, same PR)
+
+- `/privacy` + `/policies/privacy`: supplied Privacy Policy (effective
+  December 22, 2026, QuickPrompt Solutions LLC) dropped in verbatim except
+  contact: privacy@ swapped for monitored info@quickprompt.solutions, as
+  the supplied text's own note directed. All public contact is info@;
+  cory@ is personal business, not a published platform contact.
+- `/terms`: Terms of Service (accounts, creator ownership, platform IP /
+  SAEL v1.0.1, acceptable use, Stripe payments, status honesty, liability,
+  Pennsylvania governing law). Was a 301 to platform-use; now direct 200.
+  Detailed `/policies/*` pages remain and are linked.
+- `/disclaimer`: LIVE / PROTOTYPE / SPEC / NOT ENABLED separation, output
+  limits, no legal/financial advice. Was 404 live.
+- `/security`: responsible disclosure to info@quickprompt.solutions, rules
+  of engagement, PBKDF2/HTTPS/BYOK/Stripe practices. Was 404 live.
+- `/about`: crisp entity/founder overview with live links only; replaces
+  the KV landing about page.
+- Footer: compact legal row (Terms / Privacy / Disclaimer / Security /
+  About) on every Worker page; sitemap entries added for the four new
+  routes. No payout-routing change (acct_1SWSFl91rcBNOGHh untouched), no
+  keys/tokens exposed, no invented metrics.
+- Tests: legal-pages harness 49/49 (five routes local 200, supplied-text
+  markers, footer row, sitemap, regressions), test-site-routes-kv 28/28,
+  test-site-kv-graceful 16/16, node --check clean. Worker SHA-256
+  5daaa4cfec686ce9a27319086dfa8971225457c219fcf92b2934517696a48215.
+  Not deployed; live /disclaimer and /security remain 404 until merge +
+  deploy on Cory's approval.

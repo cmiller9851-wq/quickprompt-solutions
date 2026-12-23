@@ -33,13 +33,23 @@ wired · SPEC = documented, not implemented · NOT ENABLED = built, gated off.
 | 19 | Sponsored placements, labeled, human-only impressions | `/ad-revenue`; signed-in adults, viewable ≥1s, cap 3/hr | LIVE |
 | 20 | Zero settled sales / zero Stripe inflow to date | Stripe watch, 4 of 6 accounts readable; stated plainly, never dressed as revenue | LIVE (honest zero) |
 
+| 21 | Terms of Service at `/terms` (direct 200, was 301) | TERMS_BODY in site Worker; IP/SAEL v1.0.1, acceptable use, liability, PA governing law; contact info@quickprompt.solutions | PREPARED (local 200; live after merge+deploy) |
+| 22 | Privacy Policy at `/privacy` + `/policies/privacy` | Supplied Dec 22, 2026 text verbatim except contact swapped privacy@ -> monitored info@quickprompt.solutions per the text's own note; PBKDF2 password hashing verified in Atlas worker; Stripe holds card numbers | PREPARED (local 200; live after merge+deploy) |
+| 23 | Disclaimer at `/disclaimer` (was 404 live) | DISCLAIMER_BODY; LIVE/PROTOTYPE/SPEC/NOT ENABLED labels; no legal/financial advice | PREPARED (local 200; live after merge+deploy) |
+| 24 | Security & disclosure at `/security` (was 404 live) | SECURITY_BODY; disclosure to info@quickprompt.solutions; no credential exposure | PREPARED (local 200; live after merge+deploy) |
+| 25 | About at `/about` | ABOUT_BODY replaces KV landing about; QuickPrompt Solutions LLC, Cory Michael Miller, live links only | PREPARED (local 200; live after merge+deploy) |
+| 26 | Compact legal footer row on every Worker page | FOOT legal nav: Terms / Privacy / Disclaimer / Security / About; sitemap entries added | PREPARED (verified in local render) |
+
 ## Copy rules applied (2026-12-22 cleanup)
 
 - Landing: one factual line per claim; slogans removed ("Create together.
   Keep your credit. Govern the AI.", "humanity-run", "never a slower
   platform", repeated ownership guarantee paragraphs).
-- Footer: one line + Policies link. Ownership/payment detail only in
+- Footer: one line + Policies link + compact legal row (Terms / Privacy /
+  Disclaimer / Security / About). Ownership/payment detail only in
   `/policies/creator-ownership` and `/policies/payments`.
+- All public contact is info@quickprompt.solutions (monitored); cory@ is
+  personal business and is not published as a platform contact.
 - Offers, prices, and checkout links unchanged (href/price inventory
   verified identical before/after; only policy links added).
 - Runtime slogan-rewrite chain in the site Worker simplified to

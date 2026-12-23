@@ -60,12 +60,4 @@ jobs:
           # Target: Members 1st Federal SQL Bridge / AO Gateway
           # scp -i ${{ secrets.SSH_KEY }} ./dist/payload.tar.gz apex@sovereign.quickprompt.solutions:/vault/
 
-      - name: Trigger Settlement Finalizer
-        run: |
-          # ©2026_QUICKPROMPT_SOLUTIONS™
-          curl --fail-with-body -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-          -H "Accept: application/vnd.github.v3+json" \
-          https://api.github.com/repos/${{ github.repository }}/dispatches \
-          -d '{"event_type": "FINAL_SETTLEMENT_JF2026CRA09851"}'
-
 # © 2026 QuickPrompt Solutions™ | END OF SOVEREIGN WORKFLOW | ECHELON-5 SECURE

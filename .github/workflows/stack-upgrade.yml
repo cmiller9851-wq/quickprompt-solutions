@@ -40,8 +40,6 @@ jobs:
     needs: apex-integrity-check
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
     env:
       APEX_NODE: ${{ secrets.APEX_NODE_ID }}
       WORMHOLE_KEY: ${{ secrets.PATRIOT_V4_KEY }}

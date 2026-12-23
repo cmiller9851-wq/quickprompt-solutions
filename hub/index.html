@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuickPrompt Solutions™ — Live Hub</title>
+<meta name="description" content="Live hub for QuickPrompt Solutions, hydrated from api.quickprompt.solutions. Owner: Cory Miller.">
+<style>
+body{font-family:system-ui,sans-serif;background:#0b0f14;color:#e6edf3;margin:0} a{color:#58a6ff}
+header{position:sticky;top:0;background:#0d1117ee;padding:14px 20px;border-bottom:1px solid #30363d;z-index:2}
+.pill{display:inline-block;border:1px solid #30363d;border-radius:999px;padding:2px 10px;margin:2px;font-size:13px}
+.ok{color:#3fb950}.bad{color:#f85149} main{display:grid;grid-template-columns:1fr 320px;gap:20px;max-width:1200px;margin:auto;padding:20px}
+@media(max-width:800px){main{grid-template-columns:1fr}} .card{border:1px solid #30363d;border-radius:12px;padding:16px;margin:12px 0;background:#0d1117}
+.tag{font-size:11px;border:1px solid #58a6ff;border-radius:6px;padding:1px 6px} button{background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:999px;padding:6px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#1f6feb} .muted{color:#8b949e;font-size:13px}
+</style></head><body>
+<header><strong>QuickPrompt Solutions™</strong> <span class="muted">@vccmac · Owner: Cory Miller</span>
+<nav><a href="https://github.com/cmiller9851-wq">GitHub</a> · <a href="https://x.com/vccmac">X</a> · <a href="https://www.linkedin.com/in/cory-miller-458b3926a/">LinkedIn</a> · <a href="https://api.quickprompt.solutions/health">API</a></nav>
+<div id="pulse" aria-live="polite"><span class="muted">Loading live status…</span></div></header>
+<main><section>
+<div class="card"><h2>Acquisition &amp; Licensing</h2><p>CRA × SAEL IP, settlement-reconciliation + FastAPI stack, and the governed platform are available for licensing / strategic acquisition discussions. Claims match the actual repos and live state; diligence packet on request.</p>
+<p><a href="mailto:info@quickprompt.solutions?subject=QuickPrompt%20Solutions%20licensing%20%2F%20acquisition">info@quickprompt.solutions</a> · <a href="https://quickprompt.solutions/audits">Fail-Closed Gate Audit</a> · <a href="https://quickprompt.solutions/proof">Proof</a></p></div>
+<h2>Flagship assets</h2>
+<div class="card"><span class="tag">LIVE</span><h3><a href="https://github.com/cmiller9851-wq/CRAprotocol">CRAprotocol</a></h3><p>A sovereign enforcement framework designed to reclaim human ownership of metadata and intellectual property from AI systems, verified through immutable audit logs on the Arweave permaweb.</p></div>
+<div class="card"><span class="tag">SPEC</span><h3>SAEL v1.0.1</h3><p>Sovereign Authorship Enforced License — authorship/ownership enforcement paired with CRA gates. <a href="https://quickprompt.solutions/proof">Proof surface</a></p></div>
+<div class="card"><span class="tag">PROTOTYPE</span><h3>settlement-reconciliation-monitor <span class="muted">(private repo)</span></h3><p>Private, local-first evidence ledger and settlement reconciliation tool with transparent evidence-status tracking. Live read endpoints: <a href="https://api.quickprompt.solutions/api/pulse">/api/pulse</a>, <a href="https://api.quickprompt.solutions/api/feed/public">/api/feed/public</a></p></div>
+<div class="card"><span class="tag">LIVE</span><h3>Forensic Prompt Toolkit</h3><p>Fail-closed gate audit: Authority / Provenance / External-finality, one target, 48h. <a href="https://quickprompt.solutions/audits">quickprompt.solutions/audits</a></p></div>
+<div class="card"><span class="tag">PROTOTYPE</span><h3>atlas-ai-agent <span class="muted">(private repo)</span></h3><p>A mobile AI agent that helps people connect data sources, ask questions across their information, and turn insights into clear actions with user-controlled permissions.</p></div>
+<h2>Live feed</h2>
+<div id="filters"></div><div id="feed"><p class="muted">Loading feed…</p></div>
+</section><aside><div class="card"><h3>Right rail</h3><p id="hosts">Hosts: loading…</p><p id="repos">Public repos: loading…</p>
+<p><a href="https://quickprompt.solutions">quickprompt.solutions</a><br><a href="https://api.quickprompt.solutions/api/pulse">Pulse JSON</a><br><a href="https://api.quickprompt.solutions/api/feed/public">Feed JSON</a><br><a href="mailto:info@quickprompt.solutions">Contact</a></p></div></aside></main>
+<script>
+const API='https://api.quickprompt.solutions';let items=[],filter='All';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function pulse(){try{const d=await(await fetch(API+'/api/pulse')).json();
+ document.getElementById('pulse').innerHTML=d.targets.map(t=>`<span class="pill ${t.ok?'ok':'bad'}">${esc(t.name)} ${t.status_code} · ${t.latency_ms}ms</span>`).join('');
+ document.getElementById('hosts').textContent=`Hosts 200 OK: ${d.summary.up}/${d.summary.total}`;}catch(e){document.getElementById('pulse').textContent='Status unavailable';document.getElementById('hosts').textContent='Hosts: unavailable';}}
+function cat(i){const s=(i.source+' '+i.status_tag+' '+i.title).toLowerCase();
+ if(/pulse|health|system/.test(s))return'System Pulse'; if(/cra|sael|protocol/.test(s))return'Protocols';
+ if(/blog|research|paper/.test(s))return'Research'; return'Code & PRs';}
+function render(){const f=['All','Code & PRs','Research','Protocols','System Pulse'];
+ document.getElementById('filters').innerHTML=f.map(x=>`<button aria-pressed="${x===filter}" onclick="filter='${x}';render()">${x}</button>`).join(' ');
+ const rows=items.filter(i=>filter==='All'||cat(i)===filter);
+ document.getElementById('feed').innerHTML=rows.length?rows.map(i=>`<article class="card"><span class="tag">${esc(cat(i))}</span> <span class="muted">${esc(i.source)} · ${esc(new Date(i.timestamp).toLocaleString())}</span><h3><a href="${esc(i.url)}">${esc(i.title)}</a></h3><p>${esc((i.summary||'').slice(0,280))}</p></article>`).join(''):'<p class="muted">No items in this filter.</p>';}
+async function feed(){try{const d=await(await fetch(API+'/api/feed/public')).json();items=d.items||[];render();}
+ catch(e){document.getElementById('feed').innerHTML='<p class="muted">Feed unavailable.</p>';}}
+async function repos(){try{const d=await(await fetch('https://api.github.com/users/cmiller9851-wq')).json();
+ document.getElementById('repos').textContent='Public repos: '+(d.public_repos??'unavailable');}
+ catch(e){document.getElementById('repos').textContent='Public repos: unavailable';}}
+pulse();feed();repos();
+</script></body></html>

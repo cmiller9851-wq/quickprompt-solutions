@@ -1,0 +1,24 @@
+name: Settlement Finalizer
+
+on:
+  workflow_run:
+    workflows: ["QuickPrompt Sovereign Stack V4"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  settlement-finalizer:
+    name: Settlement Finalizer
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Echo settlement receipt
+        run: |
+          echo "Settlement receipt: QuickPrompt Sovereign Stack V4 completed successfully."
+          echo "workflow_run id: ${{ github.event.workflow_run.id }}"
+          echo "head_sha: ${{ github.event.workflow_run.head_sha }}"

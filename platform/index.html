@@ -1,0 +1,337 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuickPrompt Solutions™ — Platform</title>
+<meta name="description" content="QuickPrompt Solutions LLC platform: real accounts, posts, protocols and live system status. Owner: Cory Michael Miller.">
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--card:#0d1117;--line:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#1f6feb;--ok:#3fb950;--bad:#f85149}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+a{color:#58a6ff}button{font:inherit;cursor:pointer}input,textarea{width:100%;background:#010409;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:4px 0}
+.shell{display:grid;grid-template-columns:240px minmax(0,640px) 320px;gap:20px;max-width:1280px;margin:auto;padding:16px}
+@media(max-width:1000px){.shell{grid-template-columns:180px minmax(0,1fr)}.right{display:none}}
+@media(max-width:640px){.shell{grid-template-columns:1fr}.left{position:static}.left nav{display:flex;flex-wrap:wrap}}
+.left{position:sticky;top:16px;align-self:start}.left nav{display:flex;flex-direction:column;gap:4px}
+.left button,.left a.nav{background:none;border:0;color:var(--fg);text-align:left;padding:10px 12px;border-radius:999px;text-decoration:none;font-size:1.02rem}
+.left button:hover,.left a.nav:hover{background:var(--card)}.left button.on{font-weight:800;background:var(--card)}
+.postbtn{background:var(--acc)!important;color:#fff!important;font-weight:800;text-align:center!important;margin-top:10px}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;background:var(--card)}
+.mut{color:var(--mut);font-size:.9rem}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--line)}.tabs button{background:none;border:0;color:var(--mut);padding:12px 16px}
+.tabs button.on{color:var(--fg);font-weight:800;border-bottom:3px solid var(--acc)}
+.act{background:none;border:0;color:var(--mut);padding:6px 10px;border-radius:999px}.act:hover{background:#161b22;color:var(--fg)}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:999px;padding:9px 18px;font-weight:700}
+.btn.alt{background:#161b22;color:var(--fg);border:1px solid var(--line)}.btn.danger{background:#b62324}
+.avatar{width:44px;height:44px;border-radius:50%;background:#1f4fd8;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none;overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover}.pill{border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.8rem}
+.ok{color:var(--ok)}.bad{color:var(--bad)}footer{border-top:1px solid var(--line);padding:18px;text-align:center}
+footer a{margin:0 8px}.err{color:var(--bad)}img.media{max-width:100%;border-radius:12px}
+</style></head><body>
+<div class="shell">
+<aside class="left">
+<p><strong>QuickPrompt Solutions™</strong><br><span class="mut">QuickPrompt Solutions LLC</span></p>
+<nav aria-label="Primary">
+<button data-view="home" class="on">Home</button>
+<button data-view="explore">Explore / Protocols</button>
+<button data-view="notifications" id="nav-notifications" hidden>Notifications <span id="unread" class="pill" hidden></span></button>
+<button data-view="profile" id="nav-profile" hidden>Profile</button>
+<button data-view="settings" id="nav-settings" hidden>Settings</button>
+<button id="nav-post" class="postbtn">Post</button>
+<button data-view="auth" id="nav-auth">Sign Up / Log In</button>
+<button id="nav-logout" hidden>Log Out</button>
+</nav></aside>
+
+<main>
+<section id="view-home">
+<div class="tabs" role="tablist">
+<button data-tab="latest" class="on">Latest</button>
+<button data-tab="foryou">For You</button>
+<button data-tab="platform">Platform Updates</button>
+</div>
+<div class="card" id="composer-card">
+<div id="composer-guest"><strong>Join the platform.</strong> <span class="mut">Create a real account to post, reply and like.</span>
+<p><button class="btn" data-goto="auth">Sign Up / Log In</button></p></div>
+<form id="composer" hidden>
+<label>Post<textarea id="post-body" maxlength="5000" rows="3" placeholder="Share a build, protocol or result…"></textarea></label>
+<label class="mut">Optional link <input id="post-link" type="url" placeholder="https://…"></label>
+<label class="mut">Optional image (max 1.4 MB) <input id="post-image" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+<div class="row"><button class="btn" type="submit">Post</button><span id="composer-status" class="mut" role="status"></span></div>
+</form></div>
+<div id="feed" aria-live="polite"><p class="mut">Loading…</p></div>
+</section>
+
+<section id="view-explore" hidden><h1>Explore / Protocols</h1><div id="explore"></div></section>
+<section id="view-notifications" hidden><h1>Notifications</h1><div id="notifications"></div>
+<p><button class="btn alt" id="mark-read">Mark all read</button></p></section>
+<section id="view-profile" hidden><div id="profile"></div><div id="profile-posts"></div></section>
+
+<section id="view-settings" hidden><h1>Settings</h1>
+<form id="settings-form" class="card">
+<label>Display name<input name="display_name" maxlength="80"></label>
+<label>Handle @<input name="username" maxlength="30" pattern="[A-Za-z0-9_]{3,30}"></label>
+<label>Bio<textarea name="bio" maxlength="500" rows="3"></textarea></label>
+<label>Avatar URL (https)<input name="avatar_url" type="url"></label>
+<label>Link (https)<input name="website_url" type="url"></label>
+<button class="btn" type="submit">Save profile</button> <span id="settings-status" class="mut" role="status"></span>
+</form>
+<form id="delete-form" class="card"><h2>Delete account</h2>
+<p class="mut">Permanently deletes your account and content, per the <a href="/privacy">Privacy Policy</a>. Enter your password and type DELETE.</p>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<label>Two-factor code (only if enabled)<input name="totp_code" inputmode="numeric"></label>
+<label>Confirm<input name="confirm" placeholder="DELETE" required></label>
+<button class="btn danger" type="submit">Delete my account</button> <span id="delete-status" class="err" role="status"></span>
+</form></section>
+
+<section id="view-auth" hidden><h1>Account</h1>
+<form id="login-form" class="card"><h2>Log In</h2>
+<label>Email or @handle<input name="identifier" autocomplete="username" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<label>Two-factor code (only if enabled)<input name="totp_code" inputmode="numeric"></label>
+<button class="btn" type="submit">Log In</button> <span id="login-status" class="err" role="status"></span></form>
+
+<form id="signup-form" class="card"><h2>Sign Up</h2>
+<label>First name<input name="first_name" autocomplete="given-name" required></label>
+<label>Last name<input name="last_name" autocomplete="family-name" required></label>
+<label>Handle @<input name="username" maxlength="30" pattern="[A-Za-z0-9_]{3,30}" required></label>
+<label>Email<input name="email" type="email" autocomplete="email" required></label>
+<label>Date of birth<input name="dob" type="date" required></label>
+<p class="mut">Minimum age 13. Birth day is checked, not stored.</p>
+<label>Password (10+ characters)<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+<label>Confirm password<input name="password_confirm" type="password" autocomplete="new-password" required></label>
+<label class="row"><input type="checkbox" name="terms" required style="width:auto"> I accept the <a href="/terms">Terms of Service</a></label>
+<label class="row"><input type="checkbox" name="privacy" required style="width:auto"> I accept the <a href="/privacy">Privacy Policy</a></label>
+<button class="btn" type="submit">Create account</button> <span id="signup-status" class="err" role="status"></span></form>
+</section>
+</main>
+
+<aside class="right">
+<div class="card" id="account-card"><strong>QuickPrompt Solutions™</strong>
+<p class="mut">Governed AI, creator ownership, live protocols.</p>
+<button class="btn" data-goto="auth">Sign Up / Log In</button></div>
+<div class="card"><strong>Live status</strong><div id="pulse" class="mut">Checking…</div></div>
+<div class="card"><strong>Flagship assets</strong>
+<p><a href="https://github.com/cmiller9851-wq/CRAprotocol">CRAprotocol</a> <span class="pill">LIVE</span></p>
+<p>SAEL v1.0.1 <span class="pill">SPEC</span></p>
+<p>settlement-reconciliation-monitor <span class="pill">PROTOTYPE</span></p>
+<p><a href="https://api.quickprompt.solutions/health">API</a> · <a href="https://quickprompt.solutions/hub">Live Hub</a></p>
+<p><a href="mailto:info@quickprompt.solutions?subject=Licensing%20%2F%20Acquisition">Licensing / Acquisition</a></p>
+<p class="mut" id="repo-count"></p></div>
+</aside>
+</div>
+<footer>
+<a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/disclaimer">Disclaimer</a><a href="/security">Security</a><a href="/about">About</a>
+<span class="mut">© QuickPrompt Solutions LLC · <a href="mailto:info@quickprompt.solutions">info@quickprompt.solutions</a></span>
+</footer>
+<script>
+"use strict";
+const API="https://api.quickprompt.solutions";
+let me=null,tab="latest",authorCache={};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function token(){try{return sessionStorage.getItem("qp_token")}catch{return null}}
+async function api(path,opts={}){
+  const h={"Content-Type":"application/json",...(opts.headers||{})};
+  if(token())h.Authorization="Bearer "+token();
+  const r=await fetch(API+path,{...opts,headers:h,credentials:"include"});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+function show(view){
+  for(const v of["home","explore","notifications","profile","settings","auth"])
+    $("#view-"+v).hidden=v!==view;
+  $$(".left nav button[data-view]").forEach(b=>b.classList.toggle("on",b.dataset.view===view));
+  if(view==="explore")loadExplore();
+  if(view==="notifications")loadNotifications();
+  if(view==="profile"&&me)loadProfile(me.username||me.id);
+  if(view==="settings")fillSettings();
+  location.hash=view;
+}
+$$(".left nav button[data-view]").forEach(b=>b.onclick=()=>show(b.dataset.view));
+$$("[data-goto]").forEach(b=>b.onclick=()=>show(b.dataset.goto));
+$("#nav-post").onclick=()=>{if(!me)return show("auth");show("home");$("#post-body").focus()};
+function avatar(name,url){return `<div class="avatar">${url?`<img src="${esc(url)}" alt="">`:esc((name||"?").slice(0,1).toUpperCase())}</div>`}
+async function author(id,name){
+  if(authorCache[id])return authorCache[id];
+  try{const j=await api("/api/users/"+encodeURIComponent(id));authorCache[id]=j.user}
+  catch{authorCache[id]={display_name:name||"Member",username:null,avatar_url:null}}
+  return authorCache[id];
+}
+async function postCard(p){
+  const a=await author(p.author_id,p.author_name);
+  const handle=a.username?"@"+a.username:"";
+  const media=(p.media||[]).map(m=>m.data_url?`<img class="media" src="${esc(m.data_url)}" alt="${esc(m.alt_text||"")}">`:"").join("");
+  return `<article class="card" id="post-${esc(p.id)}"><div class="row">${avatar(a.display_name,a.avatar_url)}
+  <div><strong>${esc(a.display_name||p.author_name||"Member")}</strong> <span class="mut">${esc(handle)} · ${esc(p.created_at||"")}</span></div></div>
+  <p>${esc(p.body)}</p>${media}
+  <div class="row">
+  <button class="act" data-like="${esc(p.id)}" aria-pressed="${Boolean(p.liked)}">${p.liked?"♥":"♡"} Like · ${Number(p.like_count||0)}</button>
+  <button class="act" data-reply="${esc(p.id)}">Reply · ${Number(p.comment_count||0)}</button>
+  <button class="act" data-share="${esc(p.id)}">Share link · ${Number(p.share_count||0)}</button></div>
+  <div id="replies-${esc(p.id)}"></div></article>`;
+}
+async function renderPosts(posts,el){
+  if(!posts.length){el.innerHTML=`<div class="card"><strong>No posts yet.</strong><p class="mut">Follow members or publish the first post. Nothing here is simulated.</p></div>`;return}
+  el.innerHTML=(await Promise.all(posts.map(postCard))).join("");
+  wireActions(el);
+}
+function wireActions(root){
+  root.querySelectorAll("[data-like]").forEach(b=>b.onclick=async()=>{
+    if(!me)return show("auth");
+    const liked=b.getAttribute("aria-pressed")==="true";
+    try{await api("/api/posts/"+b.dataset.like+"/like",{method:liked?"DELETE":"POST"});loadFeed()}
+    catch(e){alert(e.message)}});
+  root.querySelectorAll("[data-share]").forEach(b=>b.onclick=async()=>{
+    const url=location.origin+location.pathname+"#post/"+b.dataset.share;
+    try{if(me)await api("/api/posts/"+b.dataset.share+"/share",{method:"POST",body:JSON.stringify({channel:"link"})});
+      await navigator.clipboard.writeText(url);b.textContent="Link copied"}
+    catch{prompt("Copy link",url)}});
+  root.querySelectorAll("[data-reply]").forEach(b=>b.onclick=()=>toggleReplies(b.dataset.reply));
+}
+async function toggleReplies(id){
+  const box=document.getElementById("replies-"+id);
+  if(box.innerHTML){box.innerHTML="";return}
+  if(!me)return show("auth");
+  try{const j=await api("/api/posts/"+id+"/comments");
+    box.innerHTML=j.comments.map(c=>`<p><strong>${esc(c.author_name||"Member")}</strong> <span class="mut">${esc(c.created_at||"")}</span><br>${esc(c.body)}</p>`).join("")
+    +`<form data-reply-form="${esc(id)}"><label>Reply<textarea name="body" maxlength="2000" required></textarea></label><button class="btn" type="submit">Reply</button></form>`;
+    box.querySelector("form").onsubmit=async e=>{e.preventDefault();
+      await api("/api/posts/"+id+"/comments",{method:"POST",body:JSON.stringify({body:new FormData(e.target).get("body")})});
+      box.innerHTML="";toggleReplies(id);loadFeed()};
+  }catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`}
+}
+async function loadFeed(){
+  const el=$("#feed");
+  try{
+    if(tab==="platform"){
+      const j=await api("/api/feed/public");
+      el.innerHTML=j.items.length?j.items.map(i=>`<article class="card"><span class="pill">${esc(i.source)}</span>
+        <h3><a href="${esc(i.url)}">${esc(i.title)}</a></h3><p class="mut">${esc(i.timestamp)} · ${esc(i.status_tag)}</p>
+        <p>${esc(i.summary)}</p></article>`).join("")
+        :`<div class="card">No platform updates returned.</div>`;
+      return;
+    }
+    if(!me){el.innerHTML=`<div class="card"><strong>Sign in to see your feed.</strong>
+      <p class="mut">Latest shows your posts and members you follow. Platform Updates is public.</p>
+      <button class="btn" onclick="document.querySelector('[data-view=auth]').click()">Sign Up / Log In</button></div>`;return}
+    const j=await api(tab==="foryou"?"/api/for-you":"/api/feed");
+    await renderPosts(j.posts||[],el);
+  }catch(e){el.innerHTML=`<div class="card err">Feed unavailable: ${esc(e.message)}</div>`}
+}
+$$(".tabs button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;
+  $$(".tabs button").forEach(x=>x.classList.toggle("on",x===b));loadFeed()});
+async function loadExplore(){
+  const el=$("#explore");
+  let pulse="";
+  try{const j=await api("/api/pulse");
+    pulse=j.targets.map(t=>`<p><span class="${t.ok?"ok":"bad"}">●</span> ${esc(t.name)} — ${t.status_code} · ${t.latency_ms} ms</p>`).join("");
+  }catch(e){pulse=`<p class="err">Status unavailable: ${esc(e.message)}</p>`}
+  el.innerHTML=`<div class="card"><h2>CRAprotocol</h2><p>Containment Reflexion Audit — fail-closed Authority, Provenance and External Finality gates.</p>
+  <p><span class="pill">LIVE</span> <a href="https://github.com/cmiller9851-wq/CRAprotocol">Repository</a> ·
+  <a href="https://quickprompt.solutions/audits">Fail-Closed Gate Audit</a></p></div>
+  <div class="card"><h2>SAEL v1.0.1</h2><p>Sovereign Authorship Enforced License.</p><span class="pill">SPEC</span></div>
+  <div class="card"><h2>settlement-reconciliation-monitor</h2><p>Settlement reconciliation and FastAPI stack.</p><span class="pill">PROTOTYPE</span></div>
+  <div class="card"><h2>Live endpoints</h2>${pulse}<p><a href="https://quickprompt.solutions/hub">Live Hub</a> ·
+  <a href="https://api.quickprompt.solutions/health">API health</a></p></div>`;
+}
+async function loadNotifications(){
+  const el=$("#notifications");
+  try{const j=await api("/api/notifications");
+    el.innerHTML=j.notifications.length?j.notifications.map(n=>`<div class="card"><strong>${esc(n.kind)}</strong>
+      <span class="mut">${esc(n.created_at)}${n.read_at?"":" · unread"}</span><p class="mut">${esc(n.detail||"")}</p></div>`).join("")
+      :`<div class="card">No notifications.</div>`;
+    const u=$("#unread");u.hidden=!j.unread;u.textContent=j.unread||"";
+  }catch(e){el.innerHTML=`<div class="card err">${esc(e.message)}</div>`}
+}
+$("#mark-read").onclick=async()=>{await api("/api/notifications/read",{method:"POST",body:"{}"});loadNotifications()};
+async function loadProfile(handle){
+  try{const j=await api("/api/users/"+encodeURIComponent(handle)),u=j.user;
+    $("#profile").innerHTML=`<div class="card"><div class="row">${avatar(u.display_name,u.avatar_url)}
+    <div><h1 style="margin:0">${esc(u.display_name||"Member")}</h1>
+    <span class="mut">@${esc(u.username||"")} · Joined ${esc(String(u.created_at||"").slice(0,10))}</span></div></div>
+    <p>${esc(u.bio||"")}</p>${u.website_url?`<p><a href="${esc(u.website_url)}">${esc(u.website_url)}</a></p>`:""}
+    <p class="mut">${Number(u.posts||0)} posts · ${Number(u.followers||0)} followers · ${Number(u.following_count??u.following??0)} following</p></div>`;
+    const p=await api("/api/users/"+encodeURIComponent(u.id)+"/posts");
+    await renderPosts(p.posts||[],$("#profile-posts"));
+  }catch(e){$("#profile").innerHTML=`<div class="card err">${esc(e.message)}</div>`}
+}
+function fillSettings(){
+  if(!me)return show("auth");
+  const f=$("#settings-form");
+  for(const k of["display_name","username","bio","avatar_url","website_url"])f.elements[k].value=me[k]||"";
+}
+$("#settings-form").onsubmit=async e=>{e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));
+  try{const j=await api("/api/me/profile",{method:"PATCH",body:JSON.stringify(d)});
+    me={...me,...j.profile};$("#settings-status").textContent="Saved.";syncAuth()}
+  catch(err){$("#settings-status").textContent=err.message}};
+$("#delete-form").onsubmit=async e=>{e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));
+  try{await api("/api/auth/delete-account",{method:"POST",body:JSON.stringify(d)});
+    try{sessionStorage.removeItem("qp_token")}catch{} me=null;syncAuth();show("home");loadFeed()}
+  catch(err){$("#delete-status").textContent=err.message}};
+$("#composer").onsubmit=async e=>{e.preventDefault();
+  const st=$("#composer-status");st.textContent="Posting…";
+  try{
+    let body=$("#post-body").value.trim();
+    const link=$("#post-link").value.trim();if(link)body=(body+"\n"+link).trim();
+    const file=$("#post-image").files[0],media_ids=[];
+    if(file){
+      if(file.size>1400000)throw new Error("Image exceeds 1.4 MB limit");
+      const data_url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file)});
+      const m=await api("/api/media",{method:"POST",body:JSON.stringify({data_url,alt_text:file.name})});
+      media_ids.push(m.media.id);
+    }
+    await api("/api/posts",{method:"POST",body:JSON.stringify({body,media_ids})});
+    e.target.reset();st.textContent="Posted.";tab="latest";loadFeed();
+  }catch(err){st.textContent=err.message}};
+function saveSession(j){if(j.session_token)try{sessionStorage.setItem("qp_token",j.session_token)}catch{} me=j.user;syncAuth();show("home");loadFeed()}
+$("#login-form").onsubmit=async e=>{e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));if(!d.totp_code)delete d.totp_code;
+  try{saveSession(await api("/api/auth/login",{method:"POST",body:JSON.stringify(d)}))}
+  catch(err){$("#login-status").textContent=err.message}};
+$("#signup-form").onsubmit=async e=>{e.preventDefault();
+  const d=Object.fromEntries(new FormData(e.target));
+  const [y,m,day]=String(d.dob).split("-").map(Number);
+  try{
+    const cfg=await api("/api/auth/signup/config");
+    saveSession(await api("/api/auth/register",{method:"POST",body:JSON.stringify({
+      signup_version:2,first_name:d.first_name,last_name:d.last_name,username:d.username,
+      email:d.email,birth_day:day,birth_month:m,birth_year:y,password:d.password,
+      password_confirm:d.password_confirm,terms_accepted:true,privacy_accepted:true,
+      terms_version:cfg.terms_version,privacy_version:cfg.privacy_version})}));
+  }catch(err){$("#signup-status").textContent=err.message}};
+$("#nav-logout").onclick=async()=>{
+  try{await api("/api/auth/logout",{method:"POST",body:"{}"})}catch{}
+  try{sessionStorage.removeItem("qp_token")}catch{} me=null;authorCache={};syncAuth();show("home");loadFeed()};
+function syncAuth(){
+  const on=Boolean(me);
+  $("#composer").hidden=!on;$("#composer-guest").hidden=on;
+  $("#nav-notifications").hidden=!on;$("#nav-profile").hidden=!on;
+  $("#nav-settings").hidden=!on;$("#nav-logout").hidden=!on;$("#nav-auth").hidden=on;
+  $("#account-card").innerHTML=on
+    ?`<div class="row">${avatar(me.display_name,me.avatar_url)}<div><strong>${esc(me.display_name||"Member")}</strong>
+      <br><span class="mut">@${esc(me.username||"")}</span></div></div>
+      <p class="mut" id="my-stats"></p>`
+    :`<strong>QuickPrompt Solutions™</strong><p class="mut">Governed AI, creator ownership, live protocols.</p>
+      <button class="btn" data-goto="auth">Sign Up / Log In</button>`;
+  $$("#account-card [data-goto]").forEach(b=>b.onclick=()=>show("auth"));
+  if(on){api("/api/users/"+encodeURIComponent(me.username||me.id)).then(j=>{
+      const u=j.user,el=$("#my-stats");
+      if(el)el.textContent=`${Number(u.posts||0)} posts · ${Number(u.followers||0)} followers`;
+    }).catch(()=>{});loadNotifications().catch(()=>{})}
+}
+async function loadPulse(){
+  try{const j=await api("/api/pulse");
+    $("#pulse").innerHTML=j.targets.map(t=>`<p><span class="${t.ok?"ok":"bad"}">●</span> ${esc(t.name)} ${t.status_code}</p>`).join("")
+      +`<p>${j.targets.filter(t=>t.ok).length}/${j.targets.length} hosts 200 OK</p>`;
+  }catch{$("#pulse").textContent="Status unavailable."}
+  try{const r=await fetch("https://api.github.com/users/cmiller9851-wq");const j=await r.json();
+    if(j.public_repos!=null)$("#repo-count").textContent=j.public_repos+" public repositories (GitHub API).";
+  }catch{}
+}
+(async()=>{
+  try{me=(await api("/api/auth/me")).user}catch{me=null}
+  syncAuth();loadPulse();loadFeed();
+  const h=location.hash.replace("#","");
+  if(["explore","notifications","profile","settings","auth"].includes(h)&&me||h==="auth"||h==="explore")show(h);
+})();
+</script></body></html>

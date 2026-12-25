@@ -13,8 +13,9 @@ public, so the sync is redacted by design:
   Stripe price IDs redacted. The private source serves the deck only
   after passkey verification; nothing gated is published here.
 - `atlas/social2.js`, `atlas/schema.sql` — social module + D1 schema.
-- `supreme/worker.js`, `supreme/schema.sql` — Supreme Intelligence
-  Worker (binary-dual second runtime).
+- `supreme/worker.js`, `supreme/schema.sql`, `supreme/qps.js` — Supreme Intelligence
+  Worker (binary-dual second runtime). `POST /qps/priority` returns a
+  review-priority score only and does not authorize missions.
 - `mobile/` — Capacitor app (bundled `www`, no `server.url`).
 
 Never commit: secrets, keys, tokens, `.env`, deploy args, KV chunk

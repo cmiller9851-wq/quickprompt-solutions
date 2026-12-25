@@ -5,6 +5,10 @@
 // Reflexion Audit) check, and signs its own verdict. A mission runs
 // only when BOTH signatures verify — the front door never decides 2-of-2
 // from unsigned yes/no answers. Fail-closed: unconfigured keys => 503.
+// QPS Q is a review-priority score only. It never certifies truth,
+// authorizes a mission, or asserts asset ownership.
+
+import { evaluate as evaluateQps, rankReviews as rankQpsReviews } from "./qps.js";
 
 const SEC_HEADERS = {
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -225,6 +229,29 @@ function authed(req, env) {
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer /, "");
   return token && timingSafeEqual(token, env.SUPREME_API_TOKEN) ? 0 : 401;
 }
+async function qpsPriority(req, env) {
+  const a = authed(req, env); if (a) return json({ error: a === 503 ? "api token not configured" : "unauthorized" }, a);
+  let body; try { body = await req.json(); } catch { return json({ error: "invalid json" }, 400); }
+  try {
+    if (Array.isArray(body?.items)) {
+      const ranked = rankQpsReviews(body.items);
+      await audit(env, "qps.rank", "n=" + ranked.length);
+      return json({
+        purpose: "REVIEW_PRIORITY_ONLY",
+        authorizes_transaction: false,
+        certifies_truth: false,
+        asserts_asset_ownership: false,
+        ranked,
+      });
+    }
+    const scored = evaluateQps(body);
+    await audit(env, "qps.priority", "Q=" + scored.Q);
+    return json(scored);
+  } catch (e) {
+    if (e && e.code === "QPS_DOMAIN") return json({ error: e.message }, 400);
+    throw e;
+  }
+}
 async function getMission(req, env, id) {
   const a = authed(req, env); if (a) return json({ error: a === 503 ? "api token not configured" : "unauthorized" }, a);
   const row = await env.DB.prepare("SELECT * FROM supreme_missions WHERE id = ?").bind(id).first();
@@ -302,8 +329,10 @@ async function handleRequest(req, env) {
     return json({ service: "supreme-intelligence", mesh: "atlas<->supreme-intelligence",
       signed_verdicts: true, algorithm: "Ed25519", configured: configured(env),
       kernel: "CPC = {(O,T,E,A) | A = Credit(O) and not Possess(E)}; D=0 iff Credit=Origin else D=1; S=1/(D+1) (C=1)",
+      qps: "Q = (1-D)*(alpha*P + beta*G + gamma*R); review priority only",
       verification_state: "Atlas-enforced, dual verification in progress" });
   if (isMission) return mission(req, env);
+  if (req.method === "POST" && path === "/qps/priority") return qpsPriority(req, env);
   if (req.method === "GET" && path === "/audit/verify") return auditVerify(req, env);
   if (req.method === "GET" && path === "/export") return exportAll(req, env);
   const m = path.match(/^\/missions\/([^/]+)$/);
@@ -311,7 +340,7 @@ async function handleRequest(req, env) {
   return json({ error: "not found" }, 404);
 }
 // Named kernel exports for invariant tests; the Worker handler is default.
-export { normalizeIdentity, systemicDebt, echoSolvency, cpcAssessment };
+export { normalizeIdentity, systemicDebt, echoSolvency, cpcAssessment, evaluateQps, rankQpsReviews };
 export default { async fetch(req, env) {
   try { return await handleRequest(req, env); }
   catch (e) {

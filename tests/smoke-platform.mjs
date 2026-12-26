@@ -1,15 +1,6 @@
 // Smoke: real Atlas worker + in-memory SQLite (D1-shaped shim).
 // Run: ATLAS_WORKER=/path/to/atlas-worker/worker.js ATLAS_SCHEMA=/path/to/schema.sql node tests/smoke-platform.mjs
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-const worker = (await import(process.env.ATLAS_WORKER)).default;
-const db = new DatabaseSync(":memory:");
-db.exec(readFileSync(process.env.ATLAS_SCHEMA, "utf8"));
-const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
-  async first() { return db.prepare(sql).get(...this._a) || null; },
-  async all() { return { results: db.prepare(sql).all(...this._a) }; },
-  async run() { const r = db.prepare(sql).run(...this._a); return { success: true, meta: { changes: Number(r.changes) } }; } }; } };
-const env = { DB, APP_ENV: "test", API_TOKEN: "t".repeat(40), ADMIN_TOKEN: "a".repeat(40) };
+import {worker,env,db} from "./social-fixture.mjs";
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : fail++; console.log(c ? "PASS" : "FAIL", n); };
 const req = (p, o = {}) => new Request("https://api.quickprompt.solutions" + p, {
@@ -63,11 +54,60 @@ check("persistence: own post + like count after relogin",
   feed.posts.some(p => p.id === post.id && p.like_count === 1 && p.comment_count === 1));
 r = await worker.fetch(req("/api/users/smoke_a", { headers: auth(login.session_token) }), env);
 check("profile by handle + counts", (await r.json()).user.posts === 1);
+const read=async path=> (await worker.fetch(req(path,{headers:auth(B)}),env)).json();
+const author=a.body.user.id, viewer=b.body.user.id;
+const visible=async expected=>{
+ for(const path of ["/api/feed","/api/trending","/api/search?q=smoke","/api/for-you?R=10&H=0&N=0"]){
+  const data=await read(path);
+  check(path+" eligible="+expected,data.posts?.some(p=>p.id===post.id)===expected);
+ }
+};
+await visible(true);
+db.prepare("INSERT INTO blocks(blocker_id,blocked_id) VALUES (?,?)").run(author,viewer);
+await visible(false);
+db.exec("DELETE FROM blocks");
+db.prepare("UPDATE posts SET group_id='hidden' WHERE id=?").run(post.id);
+await visible(false);
+check("nonexistent group excluded from discovery",(await read("/api/public/trending")).posts.length===0);
+db.exec("UPDATE posts SET group_id=NULL");
+db.prepare("INSERT INTO labels(id,target_type,target_id,label,applied_by) VALUES ('h','post',?,'hold','test')").run(post.id);
+await visible(false);
+db.exec("DELETE FROM labels");
+check("case-insensitive duplicate rejected",(await signup("duplicate@example.com","SMOKE_A")).status===409);
+check("payout gate",(await worker.fetch(req("/api/connect/checkout",{method:"POST",headers:auth(B)}),env)).status===503);
+check("public visibility",(await read("/api/public/trending")).posts.length===1);
+db.exec("UPDATE users SET is_teen=1 WHERE username='smoke_a'");
+check("teen privacy locked",(await worker.fetch(req("/api/me/control",{method:"PATCH",headers:auth(login.session_token),body:{profile_private:false,dms_from_strangers:true}}),env)).status===403);
+check("teen excluded",(await read("/api/public/trending")).posts.length===0);
+db.exec("UPDATE users SET is_teen=0");
+const send=(path,token,body)=>worker.fetch(req(path,{method:"POST",headers:auth(token),body}),env);
+const token=login.session_token;
+const creation=(await (await send("/api/creations",token,{kind:"stack",title:"Test",description:"first"})).json()).creation;
+const base="/api/creations/"+creation.id;
+const contribute=()=>send(base+"/versions",B,{parent:1,text:"Second",consent:true});
+check("no remix by default",(await contribute()).status===403);
+check("invite collaborator",(await send(base+"/collaborators",token,{user_id:viewer})).status===201);
+check("invitation alone insufficient",(await contribute()).status===403);
+check("accept",(await send(base+"/collaborators/accept",B,{})).status===200);
+check("publish revision",(await contribute()).status===201);
+check("stale revision refused",(await contribute()).status===409);
+const history=await read(base+"/versions");
+check("origin and credit",history.origin.creator_id===author && history.versions[0].credited_to===viewer);
+const exported=await (await worker.fetch(req("/api/me/export",{headers:auth(B)}),env)).json();
+check("own revision in export",exported.data.stack_versions[0].body==="Second");
+const deletion={password:"Correct-Horse-42-Battery",confirm:"DELETE"};
+check("wrong password refused",(await send("/api/auth/delete-account",token,{...deletion,password:"bad"})).status===403);
+db.exec("CREATE TRIGGER offline BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT,'synthetic failure'); END");
+check("storage error reported",(await send("/api/auth/delete-account",token,deletion)).status===503);
+check("atomic rollback", (await read(base+"/versions")).versions.length===1);
+db.exec("DROP TRIGGER offline");
 r = await worker.fetch(req("/api/auth/delete-account", { method: "POST", headers: auth(login.session_token),
   body: { password: "Correct-Horse-42-Battery", confirm: "DELETE" } }), env);
 check("account deletion", r.status === 200 && (await r.json()).deleted === true);
 r = await worker.fetch(req("/api/auth/login", { method: "POST",
   body: { identifier: "@smoke_a", password: "Correct-Horse-42-Battery" } }), env);
 check("deleted account cannot log in", r.status === 401);
+check("deleted session revoked",(await worker.fetch(req("/api/auth/me",{headers:auth(token)}),env)).status===401);
+check("other user preserved",(await worker.fetch(req("/api/auth/me",{headers:auth(B)}),env)).status===200);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

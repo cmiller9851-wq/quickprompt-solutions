@@ -62,9 +62,17 @@ function navigateToHash(hash) {
   }
 }
 
+function publicPath() {
+  var path=currentPath().split(/[?#]/)[0];
+  return /^\/(explore|communities|creators|join|(?:u|p|tag)\/[A-Za-z0-9_-]+)$/.test(path) ? path : '/';
+}
 function render() {
   var el = document.getElementById('route');
-  if (el) el.textContent = currentPath();
+  if (el) {
+    var path=publicPath();
+    el.href=SITE_ORIGIN+(path==='/'?'/explore':path);
+    el.textContent=path==='/'?'Explore on the web':'Open '+path+' on the web';
+  }
 }
 
 /* --- Light haptics (native, vibrate fallback) ------------------------- */
@@ -102,7 +110,7 @@ function setStatus(text) {
 }
 
 function shareCurrent() {
-  var url = SITE_ORIGIN + currentPath();
+  var url = SITE_ORIGIN + publicPath();
   var payload = { title: 'QuickPrompt Solutions', url: url };
   lightHaptic();
 

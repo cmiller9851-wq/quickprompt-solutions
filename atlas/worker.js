@@ -178,7 +178,7 @@ function graphIterations(v, maxIterations) {
 const _rl = new Map();
 function rateLimit(req, path) {
   let bucket = "read", limit = 900;
-  if (path === "/api/auth/login") { bucket = "auth-login"; limit = 10; }
+  if (path === "/api/auth/login" || path === "/api/auth/delete-account") { bucket = "auth-login"; limit = 10; }
   else if (path === "/api/auth/register") { bucket = "auth-register"; limit = 5; }
   else if (path.startsWith("/api/auth/")) { bucket = "auth"; limit = 30; }
   else if (path.startsWith("/api/admin/")) { bucket = "admin"; limit = 60; }
@@ -335,7 +335,10 @@ function sanitizeAuditText(value) {
     .replace(/\$\s?[0-9][0-9,]*(?:\.[0-9]{2})?/g, "[redacted-amount]")
     .slice(0, 500);
 }
-async function audit(env, actor, action, detail) {
+async function audit(env,actor,action,detail) {
+  if (env.DB) await (await auditStatement(env,actor,action,detail)).run();
+}
+async function auditStatement(env, actor, action, detail) {
   if (!env.DB) return;
   actor = sanitizeAuditText(actor).slice(0, 120);
   action = sanitizeAuditText(action).slice(0, 120);
@@ -345,9 +348,9 @@ async function audit(env, actor, action, detail) {
   ).first();
   const prev = last ? last.entry_hash : "GENESIS";
   const entry = await sha256Hex(prev + "|" + actor + "|" + action + "|" + (detail || ""));
-  await env.DB.prepare(
+  return env.DB.prepare(
     "INSERT INTO audit_ledger (prev_hash, entry_hash, actor, action, detail) VALUES (?, ?, ?, ?, ?)"
-  ).bind(prev, entry, actor, action, detail).run();
+  ).bind(prev, entry, actor, action, detail);
 }
 // Any authenticated identity: human admin, service token, or user session.
 async function authenticateAny(req, env) {
@@ -1087,6 +1090,9 @@ async function myControl(req, env) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return json(req, { error: "body required" }, 400);
   await ensureUsageTables(env);
+  if (user.is_teen && (body.search_opt_in || body.dms_from_strangers ||
+      (body.profile_private !== undefined && !body.profile_private) || body.discoverable || body.allow_tips || body.allow_subscriptions))
+    return json(req,{error:"Teen protection settings cannot be disabled"},403);
   const current = await controlPayload(env, user);
   const next = {};
   for (const f of CONTROL_FIELDS)
@@ -1149,6 +1155,8 @@ async function myExport(req, env) {
     control: await controlPayload(env, user),
     posts: await section("posts",
       "SELECT id, body, kind, created_at FROM posts WHERE author_id = ? ORDER BY created_at DESC LIMIT 1001", user.id),
+    stack_versions: await section("stack_versions",
+      "SELECT creation_id,version,body,created_at FROM stack_versions WHERE author_id=? ORDER BY created_at DESC LIMIT 1001",user.id),
     creations: await section("creations",
       "SELECT id, kind, title, description, link_url, sealed_hash, created_at FROM creations WHERE creator_id = ? ORDER BY created_at DESC LIMIT 1001", user.id),
     seals: await section("seals",
@@ -1238,7 +1246,7 @@ async function healthDetail(req, env) {
     ok: database === "d1",
     status: database === "d1" ? "ok" : "degraded",
     database,
-    stripe_enabled: Boolean(env.STRIPE_SECRET_KEY), stripe_connect_split_enabled: Boolean(env.STRIPE_SECRET_KEY), direct_stripe_checkout_live: true, direct_stripe_checkout_links: MONETIZATION_CATALOG.filter((o) => o.checkout === "live_stripe_link" && o.checkout_url).length, sales_settled: 0,
+    stripe_enabled: Boolean(env.STRIPE_SECRET_KEY), stripe_connect_split_enabled: AUTOMATIC_SPLITS, direct_stripe_checkout_live: null, direct_stripe_checkout_links: MONETIZATION_CATALOG.filter((o) => o.checkout === "live_stripe_link" && o.checkout_url).length, sales_settled: 0,
     ai_enabled: Boolean(env.AI_PROVIDER_BASE_URL && env.AI_PROVIDER_API_KEY),
     app_env: env.APP_ENV || "production",
     governance: "deny-by-default", governed_bots: BOT_CATALOG.length, landscape_governance: true, monetization: true, monetization_offers: MONETIZATION_CATALOG.length, social_parity: true, social_features: SOCIAL_FEATURES.length, public_discovery: true, provenance_verify: true, schema_registry: true, schemas: SCHEMA_REGISTRY.length, architecture_registry: true, infrastructure_provenance: true, infrastructure_provenance_systems: INFRASTRUCTURE_PROVENANCE.systems.length, canonical_anchors: CANONICAL_ANCHORS.length, mcp_server: true, mcp_tools: MCP_TOOLS.length, proof_pack: true, provenance_manifest: true, agent_card: true, public_feeds: ["json","rss"], three_doors: ["create","govern","sell"], investor_gate: "passkey_only", assistant: true, assistant_lanes: ["guide","model_byok"], investor_roi_room: "legit_investors_only_strict_vetting", investor_presentation: true, founder_statement: true, principal_introduction: true, metered_execution: true, usage_ledger: true, quote_persistence: true, creator_export: true, creator_control: true, audit_rail_counters: true, graph_engineering: true, graph_graphs: GRAPH_CATALOG.length, graph_max_fanout: GRAPH_MAX_FANOUT, self_improving: "propose_only_human_approves", outcome_evidence: true, outcome_statuses: OUTCOME_STATUSES, qps_truth_001: true, qps_truth_standard: QPS_TRUTH_STANDARD, qps_truth_invariant: QPS_TRUTH_INVARIANT, outcome_modes: OUTCOME_MODES, settlement_states: SETTLEMENT_STATES, cra_outcome_rule: "qps_truth_001_simulated_test_only_verified_distinct_succeeded_requires_independent_postcondition_verification", x402_enabled: false, truth_prompt: true, cyber_landscape_policing: true, landscape_clue_types: LANDSCAPE_CLUE_TYPES.length, kev_adapter: true, independent_corroboration: true, referral_packet: true, truth_scorecard_dimensions: TRUTH_SCORECARD_DIMENSIONS.length, forensic_prompts: FORENSIC_PROMPTS.length, resolution_assessor: true, resolution_sources: 3, api_domain: "api.quickprompt.solutions", session_cookie: "httponly_secure_samesite_lax", turnstile_configured: Boolean(env.TURNSTILE_SECRET_KEY),
@@ -1482,7 +1490,7 @@ async function stripeWebhook(req, env) {
           `UPDATE creator_subscriptions SET status = 'active'
              WHERE creator_id = ? AND subscriber_id = ?`)
           .bind(md.creator_id, md.buyer_id).run();
-      if (md.creator_id && Number(obj.amount_total) > 0)
+      if (AUTOMATIC_SPLITS && md.creator_id && Number(obj.amount_total) > 0)
         await meterUsage(env, { actor: md.buyer_id ? "user:" + md.buyer_id : "stripe",
           offer_id: "creator_take_rate", unit: "checkout",
           unit_price_cents: Math.round(Number(obj.amount_total) * PLATFORM_FEE_PERCENT / 100),
@@ -1513,15 +1521,20 @@ function randomHex(bytes) {
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function createSession(env, userId) {
+async function prepareSession(env, userId) {
   const token = randomHex(32);
   const tokenHash = await sha256Hex(token);
   const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000)
     .toISOString().replace("T", " ").slice(0, 19);
-  await env.DB.prepare(
+  const statement=env.DB.prepare(
     "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
-  ).bind(tokenHash, userId, expires).run();
-  return { token, expires_at: expires };
+  ).bind(tokenHash, userId, expires);
+  return { token, expires_at: expires, statement };
+}
+async function createSession(env,userId) {
+  const session=await prepareSession(env,userId);
+  await session.statement.run();
+  return session;
 }
 
 async function sessionUser(req, env) {
@@ -1538,6 +1551,7 @@ async function sessionUser(req, env) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const signupPolicy = {terms_version:"2026-12-13", privacy_version:"2026-12-13"};
 async function authRegister(req, env) {
   const body = await req.json().catch(() => null);
   // Age gate first, enforced here — not only in the browser. A request
@@ -1556,7 +1570,7 @@ async function authRegister(req, env) {
     return json(req, { error: "date of birth (month and year) required" }, 400);
   }
   let age = now.getUTCFullYear() - birthYear;
-  if (birthMonth > now.getUTCMonth() + 1) age -= 1;
+  if (birthMonth >= now.getUTCMonth() + 1) age -= 1;
   if (age < 13) {
     // Store nothing from this attempt: no birth date, no email, no account.
     await audit(env, "age-gate", "age_gate.under_13_blocked", "no personal data");
@@ -1575,29 +1589,39 @@ async function authRegister(req, env) {
   const email = body.email.toLowerCase();
   const ts = await verifyTurnstile(req, env, body);
   if (!ts.ok) return json(req, { error: ts.error }, 403);
+  const username = String(body.username || "").trim().toLowerCase();
+  if (!USERNAME_RE.test(username) || body.password_confirm !== body.password ||
+      body.terms_accepted !== true || body.privacy_accepted !== true ||
+      body.terms_version !== signupPolicy.terms_version || body.privacy_version !== signupPolicy.privacy_version)
+    return json(req, {error:"Choose a valid handle, confirm your password and accept the current policies."}, 400);
   const recentRegs = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM audit_ledger WHERE action = 'account.registered'
        AND created_at > datetime('now', '-1 hour')`).first();
   if (recentRegs && recentRegs.n >= 100) {
-    return json(req, { error: "power escalation: registration rate limit — more governance power applied, platform does not slow down" }, 429);
+    return json(req, { error: "Registration is temporarily at capacity. Please retry later." }, 429);
   }
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
-    .bind(email).first();
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? OR lower(username) = ?")
+    .bind(email, username).first();
   if (existing) return json(req, { error: "account already exists" }, 409);
   const salt = randomHex(16);
   const hash = await hashPassword(body.password, salt);
   const id = crypto.randomUUID();
   // Teen defaults: private profile, no DMs from strangers, out of search
   // unless they opt in.
-  await env.DB.prepare(
-    `INSERT INTO users (id, email, display_name, password_hash, password_salt,
+  const session=await prepareSession(env,id);
+  try { const insert=env.DB.prepare(
+    `INSERT INTO users (id, email, display_name, password_hash, password_salt, username, consent_versions,
        age_verified_13plus, age_verified_at, is_teen,
        profile_private, dms_from_strangers, search_opt_in)
-     VALUES (?, ?, ?, ?, ?, 1, datetime('now'), ?, ?, ?, ?)`
-  ).bind(id, email, body.display_name || null, hash, salt,
-    isTeen ? 1 : 0, isTeen ? 1 : 0, isTeen ? 0 : 1, isTeen ? 0 : 1).run();
-  const session = await createSession(env, id);
-  await audit(env, "user:" + id, "account.registered", "email-domain=" + email.split("@")[1]);
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), ?, ?, ?, ?)`
+  ).bind(id, email, String(body.display_name || username).slice(0,80), hash, salt, username, JSON.stringify(signupPolicy),
+    isTeen ? 1 : 0, isTeen ? 1 : 0, isTeen ? 0 : 1, isTeen ? 0 : 1);
+    const registration=await auditStatement(env,"user:"+id,"account.registered","email-domain="+email.split("@")[1]);
+    await env.DB.batch([insert,session.statement,registration]);
+  } catch (err) {
+    if (/unique constraint/i.test(err.message)) return json(req,{error:"Account or handle unavailable"},409);
+    throw err;
+  }
   return json(req, {
     user: { id, email, display_name: body.display_name || null, is_teen: isTeen },
     ...(wantsCookieSession(req) ? {} : { session_token: session.token }),
@@ -1605,12 +1629,71 @@ async function authRegister(req, env) {
   }, 201, { "Set-Cookie": sessionCookieHeader(session.token) });
 }
 
+async function deleteAccount(req, env) {
+  const user = await sessionUser(req,env);
+  if (!user) return json(req,{error:"Sign in required"},401);
+  const body = await req.json().catch(()=>null);
+  if (body?.confirm !== "DELETE" || typeof body.password !== "string")
+    return json(req,{error:"Confirm deletion with your password"},400);
+  const row = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user.id).first();
+  if (!row?.password_hash ||
+      !timingSafeEqual(await hashPassword(body.password,row.password_salt),row.password_hash) ||
+      (row.totp_enabled && !await verifyTotp(row.totp_secret,body.totp_code)))
+    return json(req,{error:"Reauthentication required"},403);
+  const owned = await env.DB.prepare("SELECT 1 FROM groups WHERE owner_id=? LIMIT 1").bind(user.id).first();
+  if (owned) return json(req,{error:"Transfer group ownership before deleting"},409);
+  // A D1 batch is atomic. References held for financial or moderation review
+  // must abort the batch, never silently delete those records.
+  const batch = [];
+  const remove = (table, condition) => batch.push(env.DB.prepare(
+    "DELETE FROM "+table+" WHERE "+condition).bind(...Array(condition.split("?").length-1).fill(user.id)));
+  for (const table of ["likes","bookmarks","comments","poll_votes","poll_options","polls",
+      "post_shares","post_views","reposts","post_hashtags","post_mentions"])
+    remove(table,"post_id IN (SELECT id FROM posts WHERE author_id=?)");
+  remove("story_views","story_id IN (SELECT id FROM stories WHERE author_id=?)");
+  remove("stack_versions","creation_id IN (SELECT id FROM creations WHERE creator_id=?)");
+  batch.push(env.DB.prepare("UPDATE stack_versions SET author_id=NULL,body=NULL WHERE author_id=?").bind(user.id));
+  remove("collaborators","creation_id IN (SELECT id FROM creations WHERE creator_id=?)");
+  for (const table of ["message_reads","message_reactions"])
+    remove(table,"message_id IN (SELECT id FROM messages WHERE sender_id=?)");
+  for (const table of ["sessions","likes","oauth_identities","push_queue","push_subscriptions",
+    "group_members","notifications","story_views","post_views","post_shares","bookmarks",
+    "poll_votes","reposts","conversation_members","message_reads","message_reactions",
+    "typing_indicators","collaborators","event_rsvps","payout_profiles"])
+    remove(table,"user_id=?");
+  for (const table of ["posts","comments","stories"]) remove(table,"author_id=?");
+  for (const table of ["follows","follow_requests"]) remove(table,"follower_id=? OR followee_id=?");
+  remove("blocks","blocker_id=? OR blocked_id=?");
+  remove("mutes","muter_id=? OR muted_id=?");
+  remove("friends","requester_id=? OR addressee_id=?");
+  remove("close_friends","user_id=? OR friend_id=?");
+  remove("restricts","restricter_id=? OR restricted_id=?");
+  remove("media","owner_id=?");
+  remove("messages","sender_id=?");
+  remove("post_mentions","mentioned_user_id=?");
+  remove("creations","creator_id=?");
+  remove("submissions","submitter_id=?");
+  remove("creator_tiers","creator_id=?");
+  remove("creator_controls","user_id=?");
+  remove("hangouts","host_id=?");
+  remove("login_attempts","email IN (SELECT email FROM users WHERE id=?)");
+  remove("users","id=?");
+  try { await env.DB.batch(batch); }
+  catch { return json(req,{error:"Deletion incomplete. Contact support for review."},503); }
+  return json(req,{deleted:true},200,{"Set-Cookie":clearSessionCookieHeader()});
+}
+
 async function authLogin(req, env) {
   const body = await req.json().catch(() => null);
-  if (!body || !body.email || !body.password) {
+  const identifier = String(body?.identifier || body?.email || "").trim().toLowerCase();
+  if (!identifier || !body?.password) {
     return json(req, { error: "email and password required" }, 400);
   }
-  const email = String(body.email).toLowerCase();
+  const handle = identifier.replace(/^@/, "");
+  const email = USERNAME_RE.test(handle)
+    ? (await env.DB.prepare("SELECT email FROM users WHERE lower(username)=?").bind(handle).first())?.email || ""
+    : identifier;
+  if (!email) return json(req,{error:"invalid email or password"},401);
   // Power escalation: lock after 10 failed attempts in an hour.
   const fails = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM login_attempts
@@ -1678,10 +1761,10 @@ async function usersSearch(req, env, url) {
   if (q.length < 2) return json(req, { users: [] });
   const like = q; // instr() substring match: D1 LIKE 500s on patterns >~47 chars (live-verified Dec 13)
   const rows = await env.DB.prepare(
-    `SELECT id, display_name, username, bio, avatar_url, verified_tier, created_at FROM users
-     WHERE (instr(lower(display_name), lower(?)) > 0 OR instr(lower(username), lower(?)) > 0) AND search_opt_in = 1
+    `SELECT id, display_name, username, bio, avatar_url, verified_tier, created_at FROM users u
+     WHERE ${PUBLIC_USER} AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=?1 AND blocked_id=u.id) OR (blocked_id=?1 AND blocker_id=u.id)) AND (instr(lower(display_name), lower(?)) > 0 OR instr(lower(username), lower(?)) > 0) AND search_opt_in = 1
      ORDER BY display_name LIMIT 25`
-  ).bind(like, like).all();
+  ).bind(user.id,like, like).all();
   return json(req, { users: rows.results || [] });
 }
 
@@ -1693,7 +1776,7 @@ async function userProfile(req, env, id) {
     .bind(String(id).replace(/^@/, "").toLowerCase()).first().catch(() => null);
   if (byName) targetId = byName.id;
   const profile = await profilePayload(env, targetId, user.id);
-  if (!profile) return json(req, { error: "user not found" }, 404);
+  if (!profile || (targetId!==user.id && (await isBlockedEither(env,user.id,targetId) || (profile.profile_private && !profile.following)))) return json(req, { error: "user not found" }, 404);
   return json(req, { user: profile });
 }
 
@@ -1786,8 +1869,7 @@ async function createPost(req, env) {
   }
   let quotedId = null;
   if (body && body.quoted_post_id) {
-    const q = await env.DB.prepare("SELECT id FROM posts WHERE id = ?")
-      .bind(String(body.quoted_post_id)).first();
+    const q = await readablePost(env,user,String(body.quoted_post_id));
     if (!q) return json(req, { error: "quoted post not found" }, 404);
     quotedId = String(body.quoted_post_id);
   }
@@ -1824,10 +1906,40 @@ async function createPost(req, env) {
   return json(req, { post: { ...enriched[0], poll: poll || enriched[0].poll } }, 201);
 }
 
+// Viewer identity comes only from the authenticated session. Aliases p,u.
+function visiblePost(viewer) {
+  return `u.age_verified_13plus=1
+    AND (u.id=${viewer} OR (u.profile_private=0 AND u.is_teen=0)
+      OR EXISTS(SELECT 1 FROM follows WHERE follower_id=${viewer} AND followee_id=u.id))
+    AND NOT EXISTS(SELECT 1 FROM blocks WHERE
+      (blocker_id=${viewer} AND blocked_id=u.id) OR (blocked_id=${viewer} AND blocker_id=u.id))
+    AND NOT EXISTS(SELECT 1 FROM mutes WHERE muter_id=${viewer} AND muted_id=u.id)
+    AND NOT EXISTS(SELECT 1 FROM labels WHERE label IN ('hold','remove')
+      AND ((target_type='post' AND target_id=p.id) OR (target_type='user' AND target_id=u.id)))
+    AND (p.group_id IS NULL OR EXISTS(SELECT 1 FROM groups g WHERE g.id=p.group_id
+      AND (g.privacy='public' OR EXISTS(SELECT 1 FROM group_members gm
+        WHERE gm.group_id=g.id AND gm.user_id=${viewer} AND gm.status='active'))))`;
+}
+const defaults = {R:4,F:3,Q:2,D:2,C:2,H:5,N:3};
+const unit = x => Number.isFinite(x) ? Math.max(0,Math.min(1,x)) : 0;
+export function rankSignals(signals, weights={}) {
+  const contributions = {};
+  let total=0, sum=0;
+  for (const [key,fallback] of Object.entries(defaults)) {
+    const w=Number.isFinite(weights[key]) ? Math.min(10,Math.max(0,weights[key])) : fallback;
+    const negative=key==="H" || key==="N";
+    const value=negative && !Number.isFinite(signals[key]) ? 1 : unit(signals[key]);
+    contributions[key]=(negative ? -1 : 1)*w*value;
+    total+=w;
+    sum+=contributions[key];
+  }
+  return {score:sum/(total||1),contributions,denominator:total||1};
+}
+
 async function feed(req, env, url) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
-  const limit = Math.min(parseInt(url.searchParams.get("limit") || "50", 10) || 50, 100);
+  const limit = Math.max(1,Math.min(parseInt(url.searchParams.get("limit") || "50", 10) || 50, 100));
   const rows = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at, u.id AS author_id, u.display_name AS author_name,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -1838,12 +1950,9 @@ async function feed(req, env, url) {
               (SELECT followee_id FROM follows WHERE follower_id = ?)
             OR p.id IN (SELECT r.post_id FROM reposts r WHERE r.user_id IN
               (SELECT followee_id FROM follows WHERE follower_id = ?)))
-       AND p.author_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
-       AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = ?)
-       AND p.id NOT IN (SELECT target_id FROM labels
-              WHERE target_type = 'post' AND label IN ('hold', 'remove'))
+       AND ${visiblePost("?1")}
      ORDER BY p.created_at DESC LIMIT ?`
-  ).bind(user.id, user.id, user.id, user.id, user.id, limit).all();
+  ).bind(user.id, user.id, user.id, limit).all();
   const posts = (rows.results || []).map((p) => ({
     ...p, labels: p.labels ? p.labels.split(",") : [],
   }));
@@ -1866,12 +1975,17 @@ async function userPosts(req, env, authorId) {
   const rows = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count
-     FROM posts p WHERE p.author_id = ?
+     FROM posts p JOIN users u ON u.id=p.author_id WHERE p.author_id = ?1 AND ${visiblePost("?2")}
        AND p.id NOT IN (SELECT target_id FROM labels
              WHERE target_type = 'post' AND label IN ('hold', 'remove'))
      ORDER BY p.created_at DESC LIMIT 50`
-  ).bind(authorId).all();
+  ).bind(authorId,user.id).all();
   return json(req, { posts: await enrichPosts(env, user, rows.results || []) });
+}
+
+async function readablePost(env,user,id) {
+  return env.DB.prepare(`SELECT p.id,p.author_id FROM posts p JOIN users u ON u.id=p.author_id
+    WHERE p.id=?1 AND ${visiblePost("?2")}`).bind(id,user.id).first();
 }
 
 async function likePost(req, env, postId, unlike) {
@@ -1882,8 +1996,7 @@ async function likePost(req, env, postId, unlike) {
       .bind(postId, user.id).run();
     return json(req, { liked: false });
   }
-  const post = await env.DB.prepare("SELECT id, author_id FROM posts WHERE id = ?")
-    .bind(postId).first();
+  const post = await readablePost(env,user,postId);
   if (!post) return json(req, { error: "post not found" }, 404);
   if (await isBlockedEither(env, user.id, post.author_id)) {
     return json(req, { error: "not available" }, 403);
@@ -2317,26 +2430,54 @@ async function createCreation(req, env) {
     sealed_hash: sealedHash, credited_to: user.id } }, 201);
 }
 
+// Collaborative text revisions use existing creations as v1 and existing
+// accepted invitations as explicit, per-creation permission to contribute.
+async function stackHistory(req,env,id) {
+  const user=await requireUser(req,env);
+  if (!user) return json(req,{error:"Sign in required"},401);
+  const root=await env.DB.prepare(`SELECT c.id,c.title,c.description,c.creator_id,c.created_at
+    FROM creations c JOIN users u ON u.id=c.creator_id
+    WHERE c.id=? AND c.kind='stack' AND (u.id=? OR (${PUBLIC_USER}))
+    AND NOT EXISTS(SELECT 1 FROM labels WHERE target_type='creation' AND target_id=c.id AND label IN ('hold','remove'))`)
+    .bind(id,user.id).first();
+  if (!root || await isBlockedEither(env,user.id,root.creator_id))
+    return json(req,{error:"Stack unavailable"},404);
+  const owner=user.id===root.creator_id;
+  if (req.method==="POST") {
+    const body=await req.json().catch(()=>null);
+    if (body?.consent!==true || !Number.isSafeInteger(body.parent) || body.parent<1 ||
+        typeof body.text!=="string" || !body.text.trim() || body.text.length>2000)
+      return json(req,{error:"Confirm credit and provide parent version and text"},400);
+    if (!owner && (user.is_teen || !await env.DB.prepare(
+      `SELECT 1 FROM collaborators c JOIN users u ON u.id=c.user_id
+       WHERE c.creation_id=? AND c.user_id=? AND c.status='accepted' AND ${PUBLIC_USER}`)
+      .bind(id,user.id).first())) return json(req,{error:"Accepted invitation required"},403);
+    const result=await env.DB.prepare(`INSERT OR IGNORE INTO stack_versions(creation_id,version,author_id,body)
+      SELECT ?,?,?,? WHERE ?=(SELECT COALESCE(MAX(version),1) FROM stack_versions WHERE creation_id=?)`)
+      .bind(id,body.parent+1,user.id,body.text.trim(),body.parent,id).run();
+    if (!result.meta.changes) return json(req,{error:"Reload latest version"},409);
+    return json(req,{version:body.parent+1,credited_to:user.id,origin:root.creator_id},201);
+  }
+  const history=await env.DB.prepare(`SELECT v.version,v.created_at,
+    CASE WHEN u.id=?1 OR (${PUBLIC_USER} AND NOT EXISTS(SELECT 1 FROM blocks WHERE
+      (blocker_id=?1 AND blocked_id=u.id) OR (blocked_id=?1 AND blocker_id=u.id)))
+      THEN v.author_id END AS credited_to,v.body
+    FROM stack_versions v LEFT JOIN users u ON v.author_id=u.id
+    WHERE v.creation_id=?2 ORDER BY v.version DESC LIMIT 100`).bind(user.id,id).all();
+  return json(req,{origin:root,versions:history.results.map(v=>v.credited_to?v:{version:v.version,unavailable:true})});
+}
+
 async function listCreations(req, env, url) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
   const kind = url.searchParams.get("kind") || "";
-  const rows = kind && CREATION_KINDS.includes(kind)
-    ? await env.DB.prepare(
-        `SELECT c.id, c.kind, c.title, c.description, c.link_url, c.sealed_hash,
-                c.created_at, u.display_name AS creator_name, c.creator_id
-         FROM creations c JOIN users u ON u.id = c.creator_id
-         WHERE c.kind = ?
-         AND c.id NOT IN (SELECT target_id FROM labels
-               WHERE target_type = 'creation' AND label IN ('hold', 'remove'))
-         ORDER BY c.created_at DESC LIMIT 50`).bind(kind).all()
-    : await env.DB.prepare(
-        `SELECT c.id, c.kind, c.title, c.description, c.link_url, c.sealed_hash,
-                c.created_at, u.display_name AS creator_name, c.creator_id
-         FROM creations c JOIN users u ON u.id = c.creator_id
-         WHERE c.id NOT IN (SELECT target_id FROM labels
-               WHERE target_type = 'creation' AND label IN ('hold', 'remove'))
-         ORDER BY c.created_at DESC LIMIT 50`).all();
+  const rows=await env.DB.prepare(
+    `SELECT c.id,c.kind,c.title,c.description,c.link_url,c.sealed_hash,c.created_at,u.display_name AS creator_name,c.creator_id
+     FROM creations c JOIN users u ON u.id=c.creator_id
+     WHERE (?1='' OR c.kind=?1) AND (c.creator_id=?2 OR (${PUBLIC_USER}))
+     AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=?2 AND blocked_id=u.id) OR (blocked_id=?2 AND blocker_id=u.id))
+     AND NOT EXISTS(SELECT 1 FROM labels WHERE target_type='creation' AND target_id=c.id AND label IN ('hold','remove'))
+     ORDER BY c.created_at DESC LIMIT 50`).bind(kind,user.id).all();
   return json(req, { creations: rows.results || [] });
 }
 
@@ -2354,6 +2495,10 @@ async function inviteCollaborator(req, env, creationId) {
     return json(req, { error: "creator has collaboration invites closed" }, 403);
   const body = await req.json().catch(() => null);
   if (!body || !body.user_id) return json(req, { error: "user_id required" }, 400);
+  if (user.is_teen || await isBlockedEither(env,user.id,body.user_id) ||
+      !await env.DB.prepare(`SELECT 1 FROM users u WHERE u.id=? AND ${PUBLIC_USER}`).bind(body.user_id).first() ||
+      !await creatorControlAllowed(env,body.user_id,"allow_collab_invites"))
+    return json(req,{error:"Collaborator unavailable"},403);
   const id = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT OR IGNORE INTO collaborators (id, creation_id, user_id, role, status)
@@ -2517,10 +2662,16 @@ async function getPayoutProfile(req, env, userId) {
 
 // ---- Stripe Connect creator payments (Cory directive Dec 11, 2026) ----
 // Stripe is the regulated party: Atlas never holds or moves funds.
-// Platform fee 10%; creator keeps 90%. Fails closed (503) until
+// Direct platform fee 0%. Fails closed (503) until
 // STRIPE_SECRET_KEY is configured via secure entry.
-const PLATFORM_FEE_PERCENT = 10;
-const DISCOVERY_FEE_PERCENT = 30;
+const AUTOMATIC_SPLITS = false;
+const PLATFORM_FEE_PERCENT = 0;
+const DISCOVERY_FEE_PERCENT = 70;
+const earnings = Object.freeze({
+  direct_creator_pct:100-PLATFORM_FEE_PERCENT, marketplace_creator_pct:100-DISCOVERY_FEE_PERCENT,
+  automatic_splits:AUTOMATIC_SPLITS,
+  summary:"Creators receive 100% of direct sales and 30% of marketplace-discovered sales before processing fees, refunds and applicable taxes, unless a written agreement specifies otherwise. Automatic splits are disabled."
+});
 
 async function stripeApi(env, path, params, idemKey) {
   const body = new URLSearchParams();
@@ -2662,27 +2813,27 @@ async function integrations(req, env) {
   return json(req, {
     platform: "QuickPrompt Solutions",
     contract_version: 1,
-    principle: "Atlas never holds or moves funds. Payment platforms are the regulated parties; creators are paid directly or via platform split. ALL payment platforms integrated with QuickPrompt Solutions must provide QuickPrompt Solutions a cut of every sale they generate off of this website (standard platform fee 10%). Anyone advertising on QuickPrompt Solutions must pay QuickPrompt Solutions for that advertising.",
+    principle: earnings.summary,
     platform_fee_percent: PLATFORM_FEE_PERCENT,
     integrations: [
-      { id: "stripe_connect", name: "Stripe Connect", status: env.STRIPE_SECRET_KEY ? "live" : "configured-pending-secret",
+      { id: "stripe_connect", name: "Stripe Connect", status: "disabled_pending_verification",
         model: "express_onboarding_split", fee_percent: PLATFORM_FEE_PERCENT,
         endpoints: ["POST /api/connect/onboard", "GET /api/connect/status", "POST /api/connect/checkout"],
         webhook: "POST /api/webhooks/stripe (account.updated, checkout.session.completed)" },
-      { id: "paypal", name: "PayPal.Me", model: "direct_link", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "platform fee by agreement, standard 10%",
+      { id: "paypal", name: "PayPal.Me", model: "direct_link", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "see /policies/payments",
         profile_field: "paypal_link" },
-      { id: "cashapp", name: "Cash App", model: "direct_handle", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "platform fee by agreement, standard 10%",
+      { id: "cashapp", name: "Cash App", model: "direct_handle", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "see /policies/payments",
         profile_field: "cashapp_tag" },
-      { id: "apple_pay", name: "Apple Pay", model: "direct_note", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "platform fee by agreement, standard 10%",
+      { id: "apple_pay", name: "Apple Pay", model: "direct_note", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "see /policies/payments",
         profile_field: "apple_pay_note" },
-      { id: "x_money", name: "X Money", model: "direct_handle", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "platform fee by agreement, standard 10%",
+      { id: "x_money", name: "X Money", model: "direct_handle", fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "see /policies/payments",
         profile_field: "x_pay_handle" },
       { id: "metamask", name: "MetaMask Embedded Wallets", model: "direct_wallet",
-        fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "platform fee by agreement, standard 10%", profile_field: "metamask_wallet",
+        fee_percent: PLATFORM_FEE_PERCENT, fee_terms: "see /policies/payments", profile_field: "metamask_wallet",
         custody: "non-custodial", onboarding: "social/email sign-in, no seed phrase",
         docs: "https://docs.metamask.com/embedded-wallets" },
     ],
-    open_to: "Any payment platform may integrate on QuickPrompt terms: every integrated platform must provide QuickPrompt Solutions a cut of every sale it generates off of this website (standard platform fee 10%, creator 90%; direct-link rails: fee by agreement, standard 10%). Anyone advertising on QuickPrompt Solutions must pay QuickPrompt Solutions for that advertising. Contact info@quickprompt.solutions.",
+    open_to: earnings.summary,
     advertising: "Anyone advertising on QuickPrompt Solutions must pay QuickPrompt Solutions for that advertising.",
     teen_policy: "Monetization endpoints return 403 for teen accounts (18+).",
   });
@@ -2704,8 +2855,7 @@ async function notify(env, userId, kind, detail) {
 async function createComment(req, env, postId) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
-  const post = await env.DB.prepare("SELECT author_id FROM posts WHERE id = ?")
-    .bind(postId).first();
+  const post = await readablePost(env,user,postId);
   if (!post) return json(req, { error: "post not found" }, 404);
   if (await isBlockedEither(env, user.id, post.author_id)) {
     return json(req, { error: "not available" }, 403);
@@ -2734,6 +2884,7 @@ async function createComment(req, env, postId) {
 async function listComments(req, env, postId) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
+  if (!await readablePost(env,user,postId)) return json(req,{error:"Post unavailable"},404);
   const rows = await env.DB.prepare(
     `SELECT c.id, c.body, c.created_at, u.id AS author_id, u.display_name AS author_name
      FROM comments c JOIN users u ON u.id = c.author_id
@@ -2778,8 +2929,7 @@ async function discovery(req, env, url) {
             (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count,
             (julianday('now') - julianday(p.created_at)) AS age_days
      FROM posts p JOIN users u ON u.id = p.author_id
-     WHERE u.profile_private = 0
-       AND p.author_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
+     WHERE ${PUBLIC_POST} AND ${visiblePost("?1")}
        AND p.id NOT IN (SELECT target_id FROM labels
              WHERE target_type = 'post' AND label IN ('hold', 'remove'))
      ORDER BY p.created_at DESC LIMIT 200`
@@ -4188,7 +4338,7 @@ async function adminRevokeApproval(req, env) {
 // ---- Maximum monetization (Dec 13, 2026) ----
 // Market-priced architecture from monetization research Dec 13, 2026:
 // audits first for fast cash, enterprise governance for large recurring,
-// 10% creator take-rate + API credits for scale, OEM/protocol licensing
+// creator terms + API credits for scale, OEM/protocol licensing
 // for leverage. Creator/Team checkout uses the existing live Stripe links
 // on quickprompt.solutions/pricing; Dec 13, 2026 Stripe reconnected and
 // 27 fixed-price offers got live payment links (checkout_url in catalog);
@@ -4273,7 +4423,7 @@ const MONETIZATION_CATALOG = [
   { id: "integration_build", name: "Connector Integration Build", category: "service", price_usd: 5000, unit: "integration_from", billing: "one_time", checkout: "quote",
     summary: "Governance integration for your channel stack (Slack, Canva, Gumroad, GitHub, Stripe, Cloudflare). From this price plus revenue share where applicable." },
   { id: "creator_launch", name: "Creator Launch Package", category: "media", price_usd: 1500, unit: "launch", billing: "one_time", checkout: "live_stripe_link", checkout_url: "https://buy.stripe.com/5kQaER6L19xk5tC3IQ8IU0z",
-    summary: "Podcast + social + showcase launch for a creator stack, sealed and credited, with 10% platform take-rate on sales." },
+    summary: "Podcast + social + showcase launch for a creator stack, sealed and credited, with 0% direct platform take-rate on sales." },
   { id: "podcast_production", name: "Podcast Production", category: "media", price_usd: 750, unit: "episode", billing: "one_time", checkout: "live_stripe_link", checkout_url: "https://buy.stripe.com/00w7sF8T9cJw09i4MU8IU0A",
     summary: "Episode production and distribution (Apple / Spotify-ready RSS), sponsorship-ready, credited to the creator." },
   { id: "repo_license_support", name: "Repo License + Support", category: "license", price_usd: 250, unit: "month_per_repo", billing: "recurring", checkout: "live_stripe_link", checkout_url: "https://buy.stripe.com/6oUeV77P5eREaNW93a8IU0B",
@@ -4306,13 +4456,13 @@ async function ensureMonetizationTables(env) {
     created_at TEXT NOT NULL DEFAULT (datetime('now')))`).run();
 }
 function monetizationCatalog(req, env) {
-  const connectEnabled = Boolean(env.STRIPE_SECRET_KEY);
+  const connectEnabled = AUTOMATIC_SPLITS && Boolean(env.STRIPE_SECRET_KEY);
   return json(req, { offers: MONETIZATION_CATALOG, terms: MONETIZATION_TERMS,
     qps_truth_001: true, standard: QPS_TRUTH_STANDARD,
     invariant: QPS_TRUTH_INVARIANT, settlement_states: SETTLEMENT_STATES,
-    direct_stripe_links: { operational: true,
+    direct_stripe_links: { operational: null,
       count: MONETIZATION_CATALOG.filter((o) => o.checkout === "live_stripe_link" && o.checkout_url).length,
-      note: "Live checkout links; a link or quote is not a sale or settled payment." },
+      note: "Provider verification required. Links and quotes do not establish settlement." },
     stripe_connect_split: { operational: connectEnabled,
       stripe_enabled: connectEnabled,
       status: connectEnabled ? "configured"
@@ -4364,7 +4514,7 @@ async function monetizationQuote(req, env) {
   if (gmv > 0) {
     const fee = pctFeeUsd(gmv, MONETIZATION_TERMS.creator_take_rate_pct);
     total += fee;
-    lines.push({ id: "creator_take_rate", name: "Creator take-rate 10% of GMV",
+    lines.push({ id: "creator_take_rate", name: "Direct creator sales platform fee",
       unit_price_usd: null, unit: "pct_of_gmv", quantity: gmv,
       line_total_usd: fee, checkout: "stripe_connect", checkout_url: null,
       settlement_status: "unknown", operational: false,
@@ -4812,13 +4962,16 @@ async function adminExport(req, env) {
 // creator tiers/tips/subscriptions, analytics, suggestions, appeals, status.
 // Power semantics: outside scaling gives the platform and workers more power;
 // escalation is more governance power, never a slower platform.
-let _socialReady = null;
+const socialSchemas = new WeakMap();
 async function ensureSocialTables(env) {
   if (!env.DB) return;
-  if (_socialReady) return _socialReady;
-  _socialReady = (async () => {
+  if (socialSchemas.has(env.DB)) return socialSchemas.get(env.DB);
+  const ready = (async () => {
+    const marker=await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='qps_social_20261226'").first();
+    if (marker) return;
     const alters = [
       "ALTER TABLE users ADD COLUMN username TEXT",
+      "ALTER TABLE users ADD COLUMN consent_versions TEXT",
       "ALTER TABLE users ADD COLUMN bio TEXT",
       "ALTER TABLE users ADD COLUMN avatar_url TEXT",
       "ALTER TABLE users ADD COLUMN banner_url TEXT",
@@ -4835,8 +4988,13 @@ async function ensureSocialTables(env) {
       "ALTER TABLE messages ADD COLUMN reply_to_id TEXT",
       "ALTER TABLE comments ADD COLUMN parent_id TEXT",
     ];
-    await Promise.all(alters.map(async (sql) => { try { await env.DB.prepare(sql).run(); } catch {} }));
+    for (const sql of alters) {
+      try { await env.DB.prepare(sql).run(); }
+      catch (err) { if (!/duplicate column name/i.test(err.message)) throw err; }
+    }
     const tables = [
+      `CREATE TABLE IF NOT EXISTS stack_versions (creation_id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>1),
+       author_id TEXT, body TEXT, created_at TEXT DEFAULT (datetime('now')), PRIMARY KEY(creation_id,version))`,
       `CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, data_url TEXT NOT NULL, alt_text TEXT, byte_size INTEGER NOT NULL DEFAULT 0, sha256 TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS reposts (post_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (post_id, user_id))`,
       `CREATE TABLE IF NOT EXISTS bookmarks (post_id TEXT NOT NULL, user_id TEXT NOT NULL, collection TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (post_id, user_id))`,
@@ -4867,16 +5025,19 @@ async function ensureSocialTables(env) {
       `CREATE TABLE IF NOT EXISTS appeals (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, target_type TEXT, target_id TEXT, reason TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
       `CREATE TABLE IF NOT EXISTS event_rsvps (hangout_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'going', created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (hangout_id, user_id))`,
       `CREATE TABLE IF NOT EXISTS provenance_seals (id TEXT PRIMARY KEY, title TEXT, origin TEXT NOT NULL, credit TEXT NOT NULL, content_sha256 TEXT NOT NULL, sealed_hash TEXT NOT NULL, cra_debt REAL NOT NULL, cra_solvency REAL NOT NULL, owner_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))` ,`CREATE INDEX IF NOT EXISTS idx_seals_hash ON provenance_seals(sealed_hash)`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_handle_ci ON users(lower(username)) WHERE username IS NOT NULL`,
       `CREATE INDEX IF NOT EXISTS idx_hashtags_tag ON post_hashtags(tag, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_audit_action_time ON audit_ledger(action,created_at)`,
       `CREATE INDEX IF NOT EXISTS idx_posts_group ON posts(group_id, created_at DESC)`,
     ];
     const creates = tables.filter((sql) => !/CREATE (UNIQUE )?INDEX/.test(sql));
     const indexes = tables.filter((sql) => /CREATE (UNIQUE )?INDEX/.test(sql));
-    await Promise.all(creates.map(async (sql) => { try { await env.DB.prepare(sql).run(); } catch {} }));
-    await Promise.all(indexes.map(async (sql) => { try { await env.DB.prepare(sql).run(); } catch {} }));
+    for (const sql of [...creates,...indexes]) await env.DB.prepare(sql).run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS qps_social_20261226 (version INTEGER)").run();
   })();
-  return _socialReady;
+  socialSchemas.set(env.DB, ready);
+  try { return await ready; }
+  catch (err) { socialSchemas.delete(env.DB); throw err; }
 }
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,30}$/;
 function parseHashtags(text) {
@@ -4945,9 +5106,9 @@ async function enrichPosts(env, user, posts) {
     const tags = await env.DB.prepare("SELECT tag FROM post_hashtags WHERE post_id = ?").bind(p.id).all().catch(() => ({ results: [] }));
     let quoted = null;
     const qid = extra.quoted_post_id || p.quoted_post_id;
-    if (qid) quoted = await env.DB.prepare(
+    if (qid && user) quoted = await env.DB.prepare(
       `SELECT p.id, p.body, p.created_at, u.id AS author_id, u.display_name AS author_name, u.username AS author_username
-       FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?`).bind(qid).first().catch(() => null);
+       FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?1 AND ${visiblePost("?2")}`).bind(qid,user.id).first().catch(() => null);
     out.push({ ...p, kind: extra.kind || p.kind || "post", group_id: extra.group_id || p.group_id || null,
       media: await mediaForIds(env, mediaIds), hashtags: (tags.results || []).map((t) => t.tag),
       repost_count: extra.repost_count || 0, bookmark_count: extra.bookmark_count || 0,
@@ -4984,7 +5145,9 @@ async function updateProfile(req, env) {
       fields[k] = v || null;
     }
   }
-  if (body.profile_private !== undefined) fields.profile_private = body.profile_private ? 1 : 0;
+  if (user.is_teen && (body.profile_private === false || body.search_opt_in))
+    return json(req,{error:"Teen accounts must stay private"},403);
+  if (body.profile_private !== undefined) fields.profile_private = user.is_teen || body.profile_private ? 1 : 0;
   if (body.search_opt_in !== undefined) fields.search_opt_in = body.search_opt_in ? 1 : 0;
   const keys = Object.keys(fields);
   if (!keys.length) return json(req, { error: "no profile fields" }, 400);
@@ -5055,7 +5218,7 @@ async function toggleRow(req, env, table, cols, vals, onStatus) {
 async function repostPost(req, env, postId) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
-  const post = await env.DB.prepare("SELECT author_id FROM posts WHERE id = ?").bind(postId).first();
+  const post = await readablePost(env,user,postId);
   if (!post) return json(req, { error: "post not found" }, 404);
   if (req.method === "DELETE") {
     await env.DB.prepare("DELETE FROM reposts WHERE post_id = ? AND user_id = ?").bind(postId, user.id).run();
@@ -5069,7 +5232,7 @@ async function repostPost(req, env, postId) {
 async function bookmarkPost(req, env, postId) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
-  const post = await env.DB.prepare("SELECT id FROM posts WHERE id = ?").bind(postId).first();
+  const post = await readablePost(env,user,postId);
   if (!post) return json(req, { error: "post not found" }, 404);
   if (req.method === "DELETE") {
     await env.DB.prepare("DELETE FROM bookmarks WHERE post_id = ? AND user_id = ?").bind(postId, user.id).run();
@@ -5107,14 +5270,14 @@ async function trending(req, env, url) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
   const tags = await env.DB.prepare(
-    `SELECT tag, COUNT(*) AS posts FROM post_hashtags
-     WHERE created_at > datetime('now', '-7 days') GROUP BY tag ORDER BY posts DESC LIMIT 25`).all();
+    `SELECT h.tag, COUNT(*) AS posts FROM post_hashtags h JOIN posts p ON p.id=h.post_id JOIN users u ON u.id=p.author_id
+     WHERE ${PUBLIC_POST} AND ${visiblePost("?1")} AND h.created_at > datetime('now', '-7 days') GROUP BY h.tag ORDER BY posts DESC LIMIT 25`).bind(user.id).all();
   const topics = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at, u.display_name AS author_name, u.username AS author_username, u.id AS author_id,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count
      FROM posts p JOIN users u ON u.id = p.author_id
-     WHERE u.profile_private = 0 AND p.created_at > datetime('now', '-7 days')
-     ORDER BY like_count DESC, p.created_at DESC LIMIT 25`).all();
+     WHERE ${PUBLIC_POST} AND ${visiblePost("?1")} AND p.created_at > datetime('now', '-7 days')
+     ORDER BY like_count DESC, p.created_at DESC LIMIT 25`).bind(user.id).all();
   return json(req, { hashtags: tags.results || [], posts: await enrichPosts(env, user, topics.results || []) });
 }
 async function hashtagPosts(req, env, tag) {
@@ -5123,8 +5286,8 @@ async function hashtagPosts(req, env, tag) {
   const rows = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at, u.id AS author_id, u.display_name AS author_name, u.username AS author_username
      FROM post_hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.author_id
-     WHERE h.tag = ? AND u.profile_private = 0 ORDER BY p.created_at DESC LIMIT 100`)
-    .bind(String(tag).replace(/^#/, "").toLowerCase()).all();
+     WHERE h.tag = ? AND ${PUBLIC_POST} AND ${visiblePost("?2")} ORDER BY p.created_at DESC LIMIT 100`)
+    .bind(String(tag).replace(/^#/, "").toLowerCase(),user.id).all();
   return json(req, { tag: String(tag).toLowerCase(), posts: await enrichPosts(env, user, rows.results || []) });
 }
 async function contentSearch(req, env, url) {
@@ -5136,27 +5299,27 @@ async function contentSearch(req, env, url) {
   const posts = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at, u.id AS author_id, u.display_name AS author_name, u.username AS author_username
      FROM posts p JOIN users u ON u.id = p.author_id
-     WHERE instr(lower(p.body), lower(?)) > 0 AND u.profile_private = 0
-       AND p.author_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
+     WHERE instr(lower(p.body), lower(?)) > 0 AND ${PUBLIC_POST} AND ${visiblePost("?2")}
      ORDER BY p.created_at DESC LIMIT 50`).bind(like, user.id).all();
   const users = await env.DB.prepare(
-    `SELECT id, display_name, username, bio, avatar_url, verified_tier FROM users
-     WHERE search_opt_in = 1 AND (instr(lower(display_name), lower(?)) > 0 OR instr(lower(username), lower(?)) > 0 OR instr(lower(bio), lower(?)) > 0)
-     LIMIT 25`).bind(like, like, like).all();
+    `SELECT id, display_name, username, bio, avatar_url, verified_tier FROM users u
+     WHERE ${PUBLIC_USER} AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker_id=?1 AND blocked_id=u.id) OR (blocked_id=?1 AND blocker_id=u.id)) AND (instr(lower(display_name), lower(?)) > 0 OR instr(lower(username), lower(?)) > 0 OR instr(lower(bio), lower(?)) > 0)
+     LIMIT 25`).bind(user.id,like, like, like).all();
   const tags = await env.DB.prepare(
-    "SELECT tag, COUNT(*) AS posts FROM post_hashtags WHERE instr(lower(tag), lower(?)) > 0 GROUP BY tag ORDER BY posts DESC LIMIT 25")
-    .bind(like).all();
+    `SELECT h.tag, COUNT(*) AS posts FROM post_hashtags h JOIN posts p ON p.id=h.post_id JOIN users u ON u.id=p.author_id
+     WHERE instr(lower(h.tag),lower(?))>0 AND ${PUBLIC_POST} AND ${visiblePost("?2")} GROUP BY h.tag ORDER BY posts DESC LIMIT 25`)
+    .bind(like,user.id).all();
   const groups = await env.DB.prepare(
     `SELECT g.id, g.name, g.slug, g.description, g.privacy,
             (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id AND m.status = 'active') AS member_count
-     FROM groups g WHERE instr(lower(g.name), lower(?)) > 0 OR instr(lower(g.description), lower(?)) > 0 LIMIT 25`).bind(like, like).all();
+     FROM groups g WHERE g.privacy='public' AND (instr(lower(g.name), lower(?)) > 0 OR instr(lower(g.description), lower(?)) > 0) LIMIT 25`).bind(like, like).all();
   return json(req, { posts: await enrichPosts(env, user, posts.results || []), users: users.results || [],
     hashtags: tags.results || [], groups: groups.results || [] });
 }
 async function forYou(req, env, url) {
   const user = await requireUser(req, env);
   if (!user) return json(req, { error: "unauthorized" }, 401);
-  const limit = Math.min(parseInt(url.searchParams.get("limit") || "50", 10) || 50, 100);
+  const limit = Math.max(1,Math.min(parseInt(url.searchParams.get("limit") || "50", 10) || 50, 100));
   const rows = await env.DB.prepare(
     `SELECT p.id, p.body, p.created_at, u.id AS author_id, u.display_name AS author_name, u.username AS author_username,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -5166,19 +5329,34 @@ async function forYou(req, env, url) {
             (SELECT COUNT(*) FROM post_hashtags h WHERE h.post_id = p.id AND h.tag IN
               (SELECT h2.tag FROM post_hashtags h2 JOIN posts p2 ON p2.id = h2.post_id
                JOIN likes l2 ON l2.post_id = p2.id WHERE l2.user_id = ?)) AS interest_match,
+            EXISTS(SELECT 1 FROM labels WHERE target_type='post' AND target_id=p.id) AS warned,
             (julianday('now') - julianday(p.created_at)) AS age_days
      FROM posts p JOIN users u ON u.id = p.author_id
-     WHERE u.profile_private = 0
-       AND p.author_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?)
-       AND p.author_id NOT IN (SELECT muted_id FROM mutes WHERE muter_id = ?)
-       AND p.id NOT IN (SELECT target_id FROM labels WHERE target_type = 'post' AND label IN ('hold', 'remove'))
-     ORDER BY p.created_at DESC LIMIT 300`).bind(user.id, user.id, user.id, user.id).all();
-  const phi = (1 + Math.sqrt(5)) / 2;
-  const ranked = (rows.results || []).map((p) => ({ ...p,
-    score: (1 + p.like_count * 2 + p.comment_count * 3 + p.repost_count * 4 + (p.followed ? 5 : 0) + p.interest_match * 3) /
-      Math.pow(phi, Math.max(0, p.age_days)) })).sort((a, b) => b.score - a.score).slice(0, limit);
-  return json(req, { posts: await enrichPosts(env, user, ranked),
-    ranking: "transparent governed ranking: engagement + follows + hashtag interest / phi^age_days; labels filter first; outside scaling adds signal power" });
+     WHERE ${visiblePost("?1")} AND ${PUBLIC_POST}
+       AND (?=0 OR EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id=p.group_id AND gm.user_id=?1 AND gm.status='active'))
+     ORDER BY p.created_at DESC,p.id LIMIT 100`).bind(user.id,user.id,url.searchParams.get("mode")==="communities"?1:0).all();
+  const weights={};
+  for (const k of Object.keys(defaults))
+    if (url.searchParams.has(k)) weights[k]=Number(url.searchParams.get(k));
+  const seen=new Map();
+  const ranked=(rows.results || []).map(p=>{
+    const repeats=seen.get(p.author_id)||0;
+    seen.set(p.author_id,repeats+1);
+    const signals={
+      R:unit((p.followed+p.interest_match)/2),
+      F:1/(1+Math.max(0,p.age_days)),
+      Q:unit(p.like_count/10),
+      D:1/(1+repeats),
+      C:unit(p.comment_count/5),
+      H:p.warned,
+      N:unit(repeats/4)
+    };
+    const reason=[p.followed && "You follow this creator",p.interest_match && "Shared interests",
+      !repeats && "First recent post from this creator",p.warned && "Content warning"]
+      .filter(Boolean).join(" · ") || "Recent public post";
+    return {...p,...rankSignals(signals,weights),signals,reason};
+  }).sort((a,b)=>b.score-a.score).slice(0,limit);
+  return json(req,{posts:await enrichPosts(env,user,ranked),defaults});
 }
 async function createGroup(req, env) {
   const user = await requireUser(req, env);
@@ -5438,16 +5616,16 @@ async function oauthCallback(req, env, provider, url) {
   if (linked) userId = linked.user_id;
   else if (email) {
     const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(String(email).toLowerCase()).first();
-    if (existing) userId = existing.id;
+    if (existing) return json(req,{error:"Sign in using your existing method to link accounts"},409);
   }
   if (!userId) {
     // New account: same 13+ age gate as email registration. Birth date never stored.
     const now = new Date();
-    if (!st.birth_month || !st.birth_year) {
+    if (!st.birth_month || !st.birth_year || st.birth_month<1 || st.birth_month>12 || st.birth_year<1900) {
       return json(req, { error: "date of birth (month and year) required to create an account; restart sign-in with birth_month and birth_year" }, 400);
     }
     let age = now.getUTCFullYear() - st.birth_year;
-    if (st.birth_month > now.getUTCMonth() + 1) age -= 1;
+    if (st.birth_month >= now.getUTCMonth() + 1) age -= 1;
     if (age < 13) return json(req, { error: "QuickPrompt is for ages 13 and up." }, 403);
     const isTeen = age < 18;
     userId = crypto.randomUUID();
@@ -5460,6 +5638,8 @@ async function oauthCallback(req, env, provider, url) {
   }
   await env.DB.prepare("INSERT OR IGNORE INTO oauth_identities (provider, provider_user_id, user_id) VALUES (?, ?, ?)")
     .bind(provider, String(providerId), userId).run();
+  const account=await env.DB.prepare("SELECT totp_enabled FROM users WHERE id=?").bind(userId).first();
+  if (!account || account.totp_enabled) return json(req,{error:"Use password and second factor"},403);
   const session = await createSession(env, userId);
   await audit(env, "user:" + userId, "account.oauth_login", provider);
   return new Response(null, { status: 302, headers: {
@@ -5667,7 +5847,7 @@ async function creatorPay(req, env, creatorId, kind) {
     .bind(creatorId).first();
   const connect = await env.DB.prepare("SELECT stripe_account_id, charges_enabled FROM connect_accounts WHERE user_id = ?")
     .bind(creatorId).first();
-  if (env.STRIPE_SECRET_KEY && connect && connect.charges_enabled) {
+  if (AUTOMATIC_SPLITS && env.STRIPE_SECRET_KEY && connect && connect.charges_enabled) {
     const fee = splitCents(amount, PLATFORM_FEE_PERCENT).platform_cents;
     const session = await stripeApi(env, "/checkout/sessions", {
       mode: kind === "subscribe" ? "subscription" : "payment",
@@ -5799,12 +5979,12 @@ async function platformStatus(req, env) {
 // Privacy filter is the product: private, teen, search-opted-out, labelled
 // hold/remove, and private-group content never appears on public surfaces.
 // Power escalation = more governance power; outside scaling = more power.
-const PUBLIC_USER = "u.profile_private = 0 AND COALESCE(u.is_teen,0) = 0 AND COALESCE(u.search_opt_in,1) = 1";
+const PUBLIC_USER = "u.age_verified_13plus=1 AND u.profile_private=0 AND u.is_teen=0 AND u.search_opt_in=1 AND NOT EXISTS(SELECT 1 FROM creator_controls WHERE user_id=u.id AND discoverable=0) AND NOT EXISTS(SELECT 1 FROM labels WHERE target_type='user' AND target_id=u.id AND label IN ('hold','remove'))";
 const PUBLIC_POST = PUBLIC_USER + " AND p.id NOT IN (SELECT target_id FROM labels WHERE target_type='post' AND label IN ('hold','remove')) AND (p.group_id IS NULL OR p.group_id IN (SELECT id FROM groups WHERE privacy='public'))";
 const THREE_DOORS = [
   { id: "create", name: "Create", summary: "Familiar social, sealed creations, your stack — credited to the origin, always.", paths: ["/social","/studio","/discover"] },
   { id: "govern", name: "Govern", summary: "CRA audits, eight governed bots, landscape registry, seal-and-verify provenance.", paths: ["/audits","/bots","/landscape","/verify"] },
-  { id: "sell", name: "Sell", summary: "Plans, 10% creator take-rate, governed API, OEM and protocol licensing.", paths: ["/plans","/revenue","/api-pricing"] },
+  { id: "sell", name: "Sell", summary: "Plans, creator terms, governed API, OEM and protocol licensing.", paths: ["/plans","/revenue","/api-pricing"] },
 ];
 function publicPostShape(p) {
   return { id: p.id, body: p.body, kind: p.kind || "post", created_at: p.created_at,
@@ -5815,7 +5995,12 @@ function publicPostShape(p) {
     verify_url: "https://quickprompt.solutions/verify/" + p.id };
 }
 async function publicPosts(env, rows) {
-  const enriched = await enrichPosts(env, null, rows || []);
+  if (!rows?.length) return [];
+  const tags = await env.DB.prepare("SELECT post_id,tag FROM post_hashtags WHERE post_id IN ("+
+    rows.map(()=>"?").join(",")+")").bind(...rows.map(p=>p.id)).all();
+  const enriched = await Promise.all(rows.map(async p=>({...p,
+    hashtags:tags.results.filter(t=>t.post_id===p.id).map(t=>t.tag),
+    sealed_hash:await sha256Hex(p.id+"|"+p.author_id+"|"+p.body)})));
   // Never ship raw media data URLs on public discovery (size + privacy).
   return enriched.map((p) => publicPostShape({ ...p,
     like_count: p.like_count ?? 0 }));
@@ -5846,7 +6031,7 @@ async function publicTrending(req, env) {
      FROM posts p JOIN users u ON u.id=p.author_id WHERE ${PUBLIC_POST}
      ORDER BY like_count DESC, p.created_at DESC LIMIT 25`).all();
   return json(req, { hashtags: tags.results || [], posts: await publicPosts(env, rows.results) },
-    200, { "Cache-Control": "public, max-age=60" });
+    200, { "Cache-Control": "no-store" });
 }
 async function publicHashtag(req, env, tag) {
   const t = String(tag).replace(/^#/, "").toLowerCase();
@@ -5857,14 +6042,14 @@ async function publicHashtag(req, env, tag) {
      WHERE h.tag=? AND ${PUBLIC_POST} ORDER BY p.created_at DESC LIMIT 50`).bind(t).all();
   return json(req, { tag: t, posts: await publicPosts(env, rows.results),
     url: "https://quickprompt.solutions/tag/" + encodeURIComponent(t) },
-    200, { "Cache-Control": "public, max-age=60" });
+    200, { "Cache-Control": "no-store" });
 }
 async function publicGroups(req, env) {
   const rows = await env.DB.prepare(
     `SELECT g.id,g.name,g.slug,g.description,g.created_at,
       (SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id AND m.status='active') AS member_count
      FROM groups g WHERE g.privacy='public' ORDER BY member_count DESC, g.created_at DESC LIMIT 50`).all();
-  return json(req, { groups: rows.results || [] }, 200, { "Cache-Control": "public, max-age=60" });
+  return json(req, { groups: rows.results || [] }, 200, { "Cache-Control": "no-store" });
 }
 async function publicUser(req, env, username) {
   const name = String(username).replace(/^@/, "").toLowerCase();
@@ -5883,7 +6068,7 @@ async function publicUser(req, env, username) {
      ORDER BY p.created_at DESC LIMIT 50`).bind(u.id).all();
   return json(req, { user: { ...u, verified: Boolean(u.verified_tier),
       url: "https://quickprompt.solutions/u/" + u.username },
-    posts: await publicPosts(env, rows.results) }, 200, { "Cache-Control": "public, max-age=60" });
+    posts: await publicPosts(env, rows.results) }, 200, { "Cache-Control": "no-store" });
 }
 async function publicPost(req, env, id) {
   const row = await env.DB.prepare(
@@ -5894,7 +6079,7 @@ async function publicPost(req, env, id) {
      FROM posts p JOIN users u ON u.id=p.author_id WHERE p.id=? AND ${PUBLIC_POST}`).bind(id).first();
   if (!row) return json(req, { error: "public post not found" }, 404);
   const posts = await publicPosts(env, [row]);
-  return json(req, { post: posts[0] }, 200, { "Cache-Control": "public, max-age=60" });
+  return json(req, { post: posts[0] }, 200, { "Cache-Control": "no-store" });
 }
 async function publicSearch(req, env, url) {
   const q = (url.searchParams.get("q") || "").trim().slice(0, 200);
@@ -5915,7 +6100,7 @@ async function publicSearch(req, env, url) {
     `SELECT g.id,g.name,g.slug,g.description FROM groups g WHERE g.privacy='public'
      AND (instr(lower(g.name), lower(?)) > 0 OR instr(lower(g.description), lower(?)) > 0) LIMIT 25`).bind(like, like).all();
   return json(req, { posts: await publicPosts(env, posts.results), users: users.results || [],
-    hashtags: tags.results || [], groups: groups.results || [] }, 200, { "Cache-Control": "public, max-age=60" });
+    hashtags: tags.results || [], groups: groups.results || [] }, 200, { "Cache-Control": "no-store" });
 }
 function cleanLabel(v, max = 120) {
   return String(v || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, max);
@@ -6106,7 +6291,7 @@ const ARCHITECTURE_LAYERS = [
     status: "live" },
   { layer: "Economic attribution", protocol: "Coin Possession Cascade (CPC) and FENI principle",
     source: "FENI_Principal_Anchor + sovereign_empire_manifest anchors above; CRA equations published Dec 12, 2026",
-    runtime: "Non-custodial creator rails; platform never holds creator funds; 10% direct / 30% discovery take-rate in published terms",
+    runtime: "Non-custodial creator rails; platform never holds creator funds; 0% direct / 70% discovery take-rate in published terms",
     status: "live_terms_connect_split_gated" },
   { layer: "Deterministic runtime", protocol: "Atlas + Supreme Intelligence edge dual-runtime",
     source: "Cloudflare Workers + D1 (qp-atlas, qp-supreme-intelligence); lex_sovereign_intelligence / settlement-reconciliation-monitor are corpus references, not the live runtime",
@@ -6352,8 +6537,7 @@ async function provenanceManifest(req, env, id) {
 
 // Public feeds — JSON Feed 1.1 + RSS over public trending posts (privacy-filtered).
 async function publicFeed(req, env, format) {
-  let posts = [];
-  try { posts = (await (await publicTrending(req, env)).json()).posts || []; } catch {}
+  const posts = (await (await publicTrending(req, env)).json()).posts;
   if (format === "json") {
     return json(req, { version: "https://jsonfeed.org/version/1.1",
       title: "QuickPrompt Solutions — public feed",
@@ -6362,12 +6546,12 @@ async function publicFeed(req, env, format) {
       items: posts.map((p) => ({ id: p.id, url: p.url, content_text: p.body,
         date_published: p.created_at, authors: [{ name: p.author.display_name }],
         tags: p.hashtags || [], _quickprompt: { verify_url: p.verify_url, sealed_hash: p.sealed_hash } })) },
-      200, { "Cache-Control": "public, max-age=60", "Content-Type": "application/feed+json" });
+      200, { "Cache-Control": "no-store", "Content-Type": "application/feed+json" });
   }
   const items = posts.map((p) => `<item><title>${esc(String(p.body || "").slice(0, 90))}</title><link>${esc(p.url)}</link><guid>${esc(p.id)}</guid><pubDate>${esc(new Date(p.created_at).toUTCString())}</pubDate><description>${esc(p.body)}</description></item>`).join("");
   const rss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>QuickPrompt Solutions — public feed</title><link>https://quickprompt.solutions/discover</link><description>Credited to the origin, governed from the inside.</description>${items}</channel></rss>`;
   return new Response(rss, { status: 200, headers: { "Content-Type": "application/rss+xml; charset=utf-8",
-    "Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff", ...corsHeaders(req) } });
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...corsHeaders(req) } });
 }
 
 // MCP server (Streamable HTTP, stateless JSON-RPC) — agent access to governed
@@ -6851,7 +7035,7 @@ const ASSISTANT_KB = [
     reply: "Containment Reflexion Audit™ (CRA Protocol) — deterministic audit and containment boundaries.\nSovereign Authorship Enforced License (SAEL) — human authorship and attribution enforced.\nCoin Possession Cascade (CPC) — CPC = {(O,T,E,A) | A = Credit(O) ∧ ¬Possess(E)}; D = 0 if Credit = Origin, else D > 0; S = C/(D+1), so S=1 only when D=0.\n\nPriority: December 30, 2025, Architecture of Cognitive Extraction. Outside scaling gives this platform and its workers more power.",
     actions: [["Provenance", "/provenance"], ["Governance", "/governance"], ["Archive", "/archive"]] },
   { id: "paid", keys: ["get paid", "payout", "earn", "take rate", "take-rate", "10%", "sell", "monetize", "revenue"],
-    reply: "Creators keep their own payout rails — the platform never holds your money. Direct sales carry a 10% platform take-rate; discovery sales 30%. Creator tiers, tips, and subscriptions run at the same 10% fee, with direct creator links paying now and the Connect split activating on onboarding.\n\n40 offers are priced across digital packs, audits, API, community, licensing, and enterprise services.",
+    reply: earnings.summary,
     actions: [["Revenue lanes", "/revenue"], ["Plans", "/plans"], ["Join free", "/join"]] },
   { id: "social", keys: ["social", "post", "feed", "reels", "stories", "groups", "follow", "message", "dm"],
     reply: "Social is live with a familiar shell: feed and For You, trending, search, groups, messages, stories, reels, polls, bookmarks, and rich profiles — with SHA-256 authorship seals on creations and teen protections built in.\n\nJoin free (13+), or look around Discover first — public profiles, posts, and topics are crawlable.",
@@ -7160,7 +7344,10 @@ async function handleRequest(req, env) {
         return json(req, { error: "cross-origin cookie request refused" }, 403);
       }
     }
-    if (env.DB) await ensureSocialTables(env).catch(() => {});
+    if (path === "/api/earnings-policy" && req.method === "GET") return json(req,earnings);
+    if (path === "/api/auth/signup/config" && req.method === "GET") return json(req,signupPolicy);
+    try { if (env.DB) await ensureSocialTables(env); }
+    catch { return json(req,{error:"Storage temporarily unavailable"},503,{"Retry-After":"60"}); }
     const social = await socialRouter(req, env, url, path);
     if (social) return social;
     if (req.method === "GET" && path === "/api/admin/audit/verify") return auditVerify(req, env);
@@ -7252,7 +7439,7 @@ async function handleRequest(req, env) {
       return adminApplyLabel(req, env);
     }
     if (req.method === "POST" && path === "/api/auth/register") {
-      return authRegister(req, env);
+      try { return await authRegister(req, env); } catch { return json(req,{error:"Registration unavailable. Check your account before retrying."},503); }
     }
     if (req.method === "POST" && path === "/api/auth/login") {
       return authLogin(req, env);
@@ -7260,6 +7447,7 @@ async function handleRequest(req, env) {
     if (req.method === "GET" && path === "/api/auth/me") {
       return authMe(req, env);
     }
+    if (req.method === "POST" && path === "/api/auth/delete-account") return deleteAccount(req,env);
     if (req.method === "POST" && path === "/api/auth/logout") {
       return authLogout(req, env);
     }
@@ -7297,6 +7485,8 @@ async function handleRequest(req, env) {
     if (msgMatch && req.method === "GET") return listMessages(req, env, safeDecode(msgMatch[1]), url);
     const hangoutJoinMatch = path.match(/^\/api\/hangouts\/([^/]+)\/join$/);
     if (hangoutJoinMatch && req.method === "POST") return joinHangout(req, env, safeDecode(hangoutJoinMatch[1]));
+    const versions=path.match(/^\/api\/creations\/([^/]+)\/versions$/);
+    if (versions && ["GET","POST"].includes(req.method)) return stackHistory(req,env,versions[1]);
     const collabMatch = path.match(/^\/api\/creations\/([^/]+)\/collaborators$/);
     if (collabMatch && req.method === "POST") return inviteCollaborator(req, env, safeDecode(collabMatch[1]));
     const collabAcceptMatch = path.match(/^\/api\/creations\/([^/]+)\/collaborators\/accept$/);
@@ -7309,9 +7499,9 @@ async function handleRequest(req, env) {
     const followDeclineMatch = path.match(/^\/api\/users\/([^/]+)\/follow\/decline$/);
     if (followDeclineMatch && req.method === "POST") return followRequestRespond(req, env, safeDecode(followDeclineMatch[1]), false);
     if (req.method === "POST" && path === "/api/me/payout-profile") return setPayoutProfile(req, env);
-    if (req.method === "POST" && path === "/api/connect/onboard") return connectOnboard(req, env);
+    if (req.method === "POST" && path === "/api/connect/onboard") return AUTOMATIC_SPLITS ? connectOnboard(req, env) : json(req,{error:"Automatic splits disabled"},503);
     if (req.method === "GET" && path === "/api/connect/status") return connectStatus(req, env);
-    if (req.method === "POST" && path === "/api/connect/checkout") return connectCheckout(req, env);
+    if (req.method === "POST" && path === "/api/connect/checkout") return AUTOMATIC_SPLITS ? connectCheckout(req, env) : json(req,{error:"Automatic splits disabled"},503);
     if (req.method === "GET" && (path === "/api/integrations" || path === "/integrations")) return integrations(req, env);
     const payoutMatch = path.match(/^\/api\/users\/([^/]+)\/payout-profile$/);
     if (payoutMatch && req.method === "GET") return getPayoutProfile(req, env, safeDecode(payoutMatch[1]));

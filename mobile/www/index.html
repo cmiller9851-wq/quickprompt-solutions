@@ -32,6 +32,14 @@
     main { padding: 16px; }
     #route { font-size: 1.1rem; font-weight: 600; word-break: break-all; }
     #status { color: #9fb0c9; min-height: 1.2em; }
+    main {max-width:42rem;margin:auto;padding-bottom:7rem}
+    h1 {font-size:clamp(2.1rem,10vw,4rem);line-height:1.05;letter-spacing:-.045em}
+    h1 span {color:#7dd3fc}
+    a {color:#a5d9ff;display:inline-flex;align-items:center;min-height:48px}
+    .action {background:#7dd3fc;color:#071021;border-radius:24px;font-weight:700;padding:0 20px;text-decoration:none}
+    nav {position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:#111827;padding-bottom:env(safe-area-inset-bottom);flex-wrap:wrap}
+    nav a {font-size:.85rem;text-decoration:none}
+    a:focus-visible {outline:3px solid white;outline-offset:2px}
   </style>
 </head>
 <body>
@@ -41,9 +49,20 @@
   </header>
   <div id="offline" role="status">Offline. Some features may be unavailable.</div>
   <main>
-    <div id="route">/</div>
+    <h1>Your feed. Your rules. <span>Your creativity.</span></h1>
+    <p>Follow people, post ideas and build Stacks together.</p>
+    <a class="action" id="route" href="https://quickprompt.solutions/explore" target="_blank" rel="noopener noreferrer">Explore on the web</a>
+    <p><a href="https://quickprompt.solutions/social#join" target="_blank" rel="noopener noreferrer">Join free</a></p>
+    <p>Together we will make it all make sense.</p>
     <p id="status" role="status"></p>
   </main>
+  <nav aria-label="QuickPrompt web shortcuts">
+    <a href="#/">Home</a>
+    <a href="https://quickprompt.solutions/explore" target="_blank" rel="noopener noreferrer">Explore</a>
+    <a href="https://quickprompt.solutions/social#/create" target="_blank" rel="noopener noreferrer">Create</a>
+    <a href="https://quickprompt.solutions/social#/messages" target="_blank" rel="noopener noreferrer">Messages</a>
+    <a href="https://quickprompt.solutions/social#/profile" target="_blank" rel="noopener noreferrer">Profile</a>
+  </nav>
   <noscript>JavaScript is required.</noscript>
   <script src="app.js"></script>
 </body>

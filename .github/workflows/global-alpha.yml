@@ -17,6 +17,27 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Confirm candidate commit
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+
+      - name: Local social regression checks
+        run: |
+          node --test tests/*.test.mjs
+          node tests/smoke.mjs
+          node tests/smoke-platform.mjs
+          node tests/social-recovery.mjs
+          node tests/social-latency.mjs
+          node --check mobile/www/app.js
 
       - name: Set up Python
         uses: actions/setup-python@v5

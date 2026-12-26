@@ -1435,6 +1435,7 @@ else if (url.pathname === "/checkout/sandbox-callback" || url.pathname === "/che
 else res = page({title: "Not found \u2013 QuickPrompt Solutions", status: 404, robots: "noindex,nofollow", body: `<div class="card"><h2>Page not found</h2><p>That page does not exist.</p><p style="margin-top:16px"><a href="/">Home</a> &middot; <a href="/studio">Studio</a> &middot; <a href="/plans">Plans</a> &middot; <a href="/governance">Governance</a> &middot; <a href="/podcasts">Podcasts</a></p></div>`});
 if ((res.headers.get("content-type") || "").includes("text/html")) {
 let t = await res.text();
+if (path === "/" && res.ok && !t.includes("https://quickprompt-crypto-tracer.fernycharm7.chatgpt.site")) t = t.replace(/<nav\b[^>]*aria-label=["']Footer["'][^>]*>/i, '$&<a href="https://quickprompt-crypto-tracer.fernycharm7.chatgpt.site" target="_blank" rel="noopener noreferrer">Trace &amp; Creator Pay (private)</a>');
 if (t.includes("__QP_PATH__")) t = t.split("__QP_PATH__").join(path === "/" ? "/" : path);
 t = t.split("https://quickprompt-atlas.swervincurvin.workers.dev").join("https://api.quickprompt.solutions");
 // Hash-based CSP (Dec 13, 2026): no script-src 'unsafe-inline' on any HTML
